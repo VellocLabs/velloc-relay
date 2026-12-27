@@ -16,8 +16,9 @@ see can be checked:
 - It holds no provider credentials and no keys of either client.
 - Everything it forwards is encrypted end to end between the two clients. It
   cannot read a request or a reply, and it cannot answer in a client's place.
-- It does see both IP addresses, which room a connection belongs to, and the
-  time and size of every frame.
+- It does see both IP addresses, which room a connection belongs to, a stable
+  identifier for each device that connects, and the time and size of every
+  frame.
 
 ## Contents
 

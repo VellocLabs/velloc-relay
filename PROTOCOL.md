@@ -6,8 +6,8 @@ connections to the relay. The relay pairs one consumer connection with one
 sharer connection and forwards every message between them unchanged.
 
 The relay never parses a forwarded message. The two clients run their own
-authenticated, encrypted channel over the paired connections; that channel is
-not part of this document.
+authenticated, encrypted channel over the paired connections
+([docs/channel.md](docs/channel.md)).
 
 Words used here:
 
@@ -17,10 +17,26 @@ Words used here:
 - **knock value**: a secret a consumer shows to be let into a room. The sharer
   gives each invite and each person their own.
 
-All relay messages are JSON objects sent as WebSocket **text** messages, with
-a string field `t` naming the message. Binary data inside them is base64url
-without padding. An object with an unknown `t`, a missing or wrongly typed
-field, or any field not listed here is a protocol error (close `1002`).
+The relay is not trusted by either client. What it tells a client (a close
+code, the `knock` in `open`) is a hint; the clients decide who the other side
+is, and what it may do, only inside their own channel.
+
+## 0. Encoding
+
+- Relay messages are JSON objects sent as WebSocket **text** messages, with a
+  string field `t` naming the message. An object with an unknown `t`, a
+  missing or wrongly typed field, or any field not listed here is a protocol
+  error (close `1002`).
+- Binary values inside relay messages are base64url (RFC 4648 section 5)
+  without padding, in canonical form: a value whose unused trailing bits are
+  not zero is a protocol error.
+- Lengths are fixed: a host token is 32 bytes (43 characters), a knock value
+  16 bytes (22 characters), a hash 32 bytes (43 characters). Any other length
+  is a protocol error.
+- Every hash is SHA-256 over the decoded bytes, never over the text. Values
+  are compared as bytes.
+- In a route, a room is written as 64 lowercase hexadecimal characters and a
+  leg id as 32.
 
 ## 1. Routes
 
@@ -33,9 +49,8 @@ match exactly, is answered `404` with an empty body.
 /r/<room>/rt                  a consumer
 ```
 
-`<room>` is 64 lowercase hexadecimal characters: the SHA-256 of the room's
-**host token**, 32 random bytes that only the sharer holds. `<legId>` is 32
-lowercase hexadecimal characters minted by the relay.
+`<room>` is the SHA-256 of the room's **host token**, 32 random bytes that
+only the sharer holds. `<legId>` is minted by the relay from 16 random bytes.
 
 No secret is ever placed in a URL. Tokens and knock values travel in the
 first message of a connection.
@@ -43,13 +58,19 @@ first message of a connection.
 ## 2. Control connection
 
 1. The sharer connects to `/r/<room>/host/control`.
-2. Within 5 seconds it sends `{"t":"auth","token":"<host token>"}`.
-3. The relay checks that `SHA-256(token)` equals `<room>`. If not, or if no
-   message arrives in time, it closes with `4401`.
+2. It sends `{"t":"auth","token":"<host token>"}` as its first message.
+3. The relay checks that the hash of the token equals `<room>`. If not, or if
+   no first message arrives within the limit, it closes with `4401`.
 4. The relay answers `{"t":"ready"}`.
+5. The sharer sends its list of knock values (below). **The room has a sharer
+   only from this point**: until the first `knocks` after `ready` has been
+   received, consumers are answered as if no sharer were there.
 
 A new authenticated control connection replaces the previous one for the room
-(the old one is closed `1001`). Legs already paired are not affected.
+(the old one is closed `1001`). It starts with an empty list of knock values,
+also when it replaces one. Legs already paired are not affected. A leg that is
+waiting to be claimed stays claimable; the new control connection gets no
+`open` for it.
 
 After `ready` the sharer may send, at any time:
 
@@ -57,47 +78,59 @@ After `ready` the sharer may send, at any time:
 {"t":"knocks","set":["<hash>", ...]}
 ```
 
-`set` replaces the whole list of admitted knock values. Each entry is the
-SHA-256 of a knock value. At most 64 entries; more is a protocol error. The
-relay never sees a knock value before a consumer shows one.
+`set` replaces the whole list of admitted knock values; each entry is the hash
+of a knock value. At most 64 entries; more is a protocol error. Removing a
+hash stops new admissions for it and does not close legs already paired: the
+sharer closes those itself.
 
 The relay sends on the control connection:
 
 ```
 {"t":"open","leg":"<legId>","knock":"<hash>"}    a consumer was admitted
-{"t":"closed","leg":"<legId>"}                   a leg ended
+{"t":"closed","leg":"<legId>"}                   that leg is over
 ```
 
+`closed` is sent exactly once for every `open`: when a paired leg ends, when
+the sharer does not claim the leg in time, and when the consumer leaves before
+the claim. If no control connection exists at that moment it is not sent.
+
 When the control connection closes, the relay keeps paired legs running and
-admits no new consumer until a control connection is back. It keeps no list of
-knock values across that gap: the sharer sends `knocks` again after `ready`.
+admits no new consumer until a control connection has authenticated and sent
+`knocks` again.
 
 ## 3. Consumer connection
 
 1. The consumer connects to `/r/<room>/rt`.
-2. Within 5 seconds it sends `{"t":"knock","value":"<knock value>"}`.
-3. The relay hashes the value and checks, in this order:
-   - the room has an authenticated control connection, else close `4001`;
-   - the hash is in the room's list, else close `4403`;
-   - fewer than 2 legs are open for this hash, else close `4004`;
-   - the room has fewer than 12 legs, else close `4004`.
-4. The relay mints a `legId`, sends `open` on the control connection, and
-   waits up to 10 seconds for the sharer to claim the leg (section 4). If it
-   does not, the consumer is closed `4002`.
-5. The relay sends the consumer `{"t":"paired"}`. From here on every message
-   in either direction is forwarded unchanged.
+2. It sends `{"t":"knock","value":"<knock value>"}` as its first message. If
+   none arrives within the limit, the relay closes with `1002`.
+3. The relay hashes the value and checks:
+   - the room has a sharer (section 2, step 5);
+   - the hash is in the room's list;
+   - fewer than 2 legs exist for this hash;
+   - the room has fewer than 12 legs;
+   - this hash has not been admitted more than 10 times in the last minute.
 
-Messages a consumer sends after `knock` and before `paired` are a protocol
-error. The consumer waits for `paired`.
+   Legs waiting to be claimed count. If any check fails the relay closes with
+   `4001`. A consumer is not told which one: an outsider must not learn
+   whether a sharer is online, whether a knock value is valid, or whether its
+   other holder is connected. Why a person can no longer use a room is said by
+   the sharer, inside the channel.
+4. The relay mints a `legId`, sends `open` on the control connection, and
+   waits for the sharer to claim the leg (section 4). If it does not within
+   the limit, the consumer is closed `4002`.
+5. The relay sends `{"t":"paired"}` to both sides, and only then forwards.
+
+A consumer waits for `paired`. Any message it sends after `knock` and before
+`paired`, other than the heartbeat, is a protocol error.
 
 ## 4. Leg
 
 1. On `open`, the sharer connects to `/r/<room>/host/leg/<legId>`.
-2. Within 5 seconds it sends `{"t":"auth","token":"<host token>"}`.
+2. It sends `{"t":"auth","token":"<host token>"}` as its first message.
 3. The relay checks the token as in section 2 and that `<legId>` is waiting.
-   A wrong token closes `4401`; an unknown or already claimed leg closes
-   `4404`.
-4. The relay answers `{"t":"paired"}` and pairs the leg with its consumer.
+   A wrong token, or none within the limit, closes `4401`; an unknown or
+   already claimed leg closes `4404`.
+4. The relay pairs the leg with its consumer and sends `paired` to both.
 
 ## 5. Forwarding
 
@@ -105,21 +138,24 @@ After `paired`, the relay forwards each message to the other side as it
 arrived: text stays text, binary stays binary, nothing is parsed, reordered,
 merged or split.
 
-When either side of a pair closes, the relay closes the other side with the
-same code (a `1006` is passed on as `1000`) and sends `closed` on the control
-connection.
+When either side of a pair closes, the relay closes the other side and sends
+`closed` on the control connection. The code given to the other side is the
+closing side's code if it is `1000` or in `4410` to `4499`, and `1000`
+otherwise. Codes `4000` to `4409` are only ever originated by the relay, so a
+client cannot make its peer believe the relay refused something.
 
 ## 6. Heartbeat
 
-One text message is reserved on every connection, before and after pairing:
+One text message is reserved on every connection, at any time:
 
 ```
 ping
 ```
 
-The relay answers `pong` on the same connection and does not forward it. A
-client must not send the text message `ping` or `pong` as data; the clients'
-own channel only sends binary messages after `paired`.
+The relay answers `pong` on the same connection and does not forward it. It
+is not a relay message, does not count as a first message, and is never a
+protocol error. A client must not send the text `ping` or `pong` as data; the
+clients' own channel sends only binary messages after `paired`.
 
 This lets a hosted relay answer heartbeats without waking the code that holds
 the room.
@@ -131,43 +167,65 @@ An implementation enforces these and makes each one a setting.
 | Limit | Default |
 | --- | --- |
 | Control connections per room | 1 |
-| Legs per room | 12 |
-| Legs per knock value | 2 |
+| Legs per room, paired or waiting | 12 |
+| Legs per knock value, paired or waiting | 2 |
+| Admissions per knock value | 10 per minute |
 | Knock values per room | 64 |
+| Connections that have not sent their first message, per room | 16 |
 | Time to send the first message | 5 s |
 | Time for the sharer to claim a leg | 10 s |
 | Size of one forwarded message | 32 MiB |
-| Size of one relay message (section 2 to 4) | 16 KiB |
+| Size of one relay message | 16 KiB |
 
-A message over the size limit closes the connection it arrived on with `1009`.
+- A message over a size limit closes the connection it arrived on with `1009`.
+- A connection over the "not yet sent a first message" limit is closed `4001`
+  at once.
+- A time limit is a lower bound. The relay closes no earlier than the limit,
+  and no later than the next event for the room after it. Each waiting
+  connection carries its own deadline, so a relay whose memory is cleared
+  between events still enforces it.
+- A deployment should also limit connections per source address in front of
+  the room.
 
 ## 8. Close codes
 
-| Code | Meaning | A client should |
-| --- | --- | --- |
-| `1000`, `1001`, `1006` | normal or abnormal disconnect | retry |
-| `1002` | protocol error | not retry the same way |
-| `1009` | message too large | not retry the same message |
-| `4001` | no sharer behind this room right now | retry slowly |
-| `4002` | the sharer did not claim the leg in time | retry |
-| `4004` | too many connections for this room or knock value | retry slowly |
-| `4401` | wrong or missing host token | not retry |
-| `4403` | knock value not admitted | not retry |
-| `4404` | unknown leg | not retry |
+| Code | From | Meaning | A client should |
+| --- | --- | --- | --- |
+| `1000`, `1001`, `1006` | either | normal or abnormal disconnect | retry |
+| `1002` | relay | protocol error, or no first message | not retry the same way |
+| `1009` | relay | message too large | not retry the same message |
+| `4001` | relay | a consumer cannot be let in right now | retry slowly |
+| `4002` | relay | the sharer did not claim the leg in time | retry |
+| `4401` | relay | wrong or missing host token | not retry |
+| `4404` | relay | unknown leg | not retry |
+| `4410` to `4499` | the other client | set by the clients' channel, passed on unchanged | see the channel |
 
-A consumer cannot tell a room that does not exist from a room whose sharer is
-offline: both close `4001`.
+A close code arrives over a path neither client trusts. A client uses it to
+decide when to retry and nothing else: never to conclude that access was
+removed, and never to delete anything.
 
-## 9. What the relay keeps
+## 9. What the relay keeps and sees
 
-Nothing on disk. In memory, per room and only while connections exist: the
-connections, their roles, their leg ids, and the list of knock value hashes.
-A relay that restarts forgets every room; clients reconnect.
+Nothing about a room outlives its connections. In memory, per room and only
+while connections exist: the connections, their roles, their leg ids, their
+deadlines, and the list of knock value hashes. A relay that restarts forgets
+every room; clients reconnect. A hosted relay may keep one wake-up time per
+room to enforce the time limits; it keeps no other room data.
 
 Logs hold no message content, no token and no knock value: at most the first 8
 characters of a room, connection counts and byte counts.
 
-## 10. Conformance
+The relay does see: both IP addresses; the room; the host token and every
+knock value shown to it; when each connection starts and ends; and the time
+and size of every forwarded message. What it can read of the clients' channel
+is listed in [docs/channel.md](docs/channel.md).
+
+## 10. Where a relay is
+
+The relay's address is fixed in the client. An invite does not name a relay
+and works only on the one its Velloc was built for.
+
+## 11. Conformance
 
 `protocol-tests/` holds the cases for this document. They speak to a relay
 only through its WebSocket address, so the same cases run against every

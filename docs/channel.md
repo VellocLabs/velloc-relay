@@ -25,9 +25,11 @@ points, 65 bytes. Signatures are ECDSA with SHA-256 in the fixed-length form
 
 ## 2. Handshake
 
-Three messages. Any other first message, a message of the wrong length, or a
-failed check closes the connection with `4410`. The whole handshake must
-finish within 10 seconds.
+Three messages. Any other first message, a text message, a message of the
+wrong length, or a failed check closes the connection with `4410`. The whole
+handshake must finish within 10 seconds of the relay's `paired`; both sides
+enforce that. A ClientHello whose version the sharer does not speak closes
+`4413`.
 
 ### ClientHello, consumer to sharer
 
@@ -77,8 +79,17 @@ T2 = SHA-256( label || ClientHello || ServerHello )
 - Mode 1: the proof is `HMAC-SHA-256(key = redeem code, data = T2)`, 32 bytes.
   The sharer verifies it with the redeem code of that invite id.
 
-A sharer that does not know the `id` answers nothing and closes `4410`, so an
-unknown id and a wrong proof look the same.
+The sharer always answers ServerHello. For an `id` it does not know it then
+waits for ClientFinish, or for the handshake limit, and closes `4410`, exactly
+as it does for a wrong proof: an unknown id and a wrong proof cannot be told
+apart from outside.
+
+Mode 1 is accepted only while the invite is not cancelled, has a free place
+and its use-by time has not passed. Otherwise its `id` is treated as unknown.
+
+The sharer identifies the other side only by the `id` proven here. Anything
+the relay says about a connection, such as the knock value in `open`, is a
+hint; the sharer applies its own limits to the proven `id`.
 
 ### Keys
 
@@ -113,10 +124,21 @@ The plaintext is one flags byte followed by the data:
 | --- | --- |
 | `0x01` | the data is compressed (raw DEFLATE) |
 | `0x02` | the data is binary; otherwise it is UTF-8 text |
+| `0x04` | final record: the sender will send nothing more |
 | others | must be 0, else close `4411` |
 
 The consumer may send its first record right after ClientFinish. The sharer
 sends none before it has verified ClientFinish.
+
+- A record's plaintext is at most 16 MiB. A sender splits larger data across
+  records at a higher layer; a larger record closes `4411`.
+- After the handshake, a text message or a binary message of another type
+  closes `4411`.
+- The final record carries the closing side's reason as its data (it may be
+  empty). A connection that ends without one was **cut off**, whatever close
+  code arrives, and the channel reports it to its caller as cut off: the relay
+  can drop the last records of a stream and close cleanly, and only the final
+  record shows that the stream was complete.
 
 ## 4. Compression
 
@@ -136,8 +158,8 @@ sends none before it has verified ClientFinish.
 
 - Sends are queued and processed one at a time. Bytes that are queued count
   toward the amount the channel reports as buffered.
-- Closing waits for records already queued to be sent, then closes the
-  connection underneath with the caller's code.
+- Closing waits for records already queued to be sent, sends a final record,
+  then closes the connection underneath with the caller's code.
 - After any close no further record is sent or delivered.
 
 ## 6. Close codes
@@ -147,9 +169,22 @@ sends none before it has verified ClientFinish.
 | `4410` | handshake failed |
 | `4411` | a record could not be decrypted or decoded |
 | `4412` | inflated data passed the receiver's limit |
+| `4413` | the sharer does not speak the ClientHello's version |
+
+These reach the other client through the relay, which neither side trusts. A
+code tells a client how to word a failure and when to retry. It is never
+proof: a client does not conclude from a code that its access was removed,
+and deletes nothing because of one.
 
 ## 7. What the relay and the path can still see
 
-Both IP addresses, the room and the knock value hash, and the time and length
-of every record. A record is as long as its plaintext after compression plus
-17 bytes.
+- Both IP addresses, the room, the host token and the knock value.
+- The handshake, which is not encrypted: the sharer's long-term public key,
+  the mode, and the credential or invite id. The id is the same on every
+  connection of one device, so the relay can tell that device's connections
+  apart from others' and link them over time.
+- The time and length of every record. A record is as long as its plaintext
+  after compression plus 17 bytes.
+
+It cannot read a record, change one unnoticed, or complete a handshake as
+either side.
