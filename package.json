@@ -1,0 +1,18 @@
+{
+  "name": "velloc-relay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The relay for model sharing in Velloc: protocol cases and a development relay.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node dev-relay/run-cases.mjs",
+    "relay": "node dev-relay/main.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}
