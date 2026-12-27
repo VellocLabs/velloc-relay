@@ -121,7 +121,8 @@ runs out.
    - fewer than 2 legs exist for this hash;
    - the room has fewer than 12 legs;
    - this hash has been admitted fewer than 10 times in the last minute. The
-     count may start again when the control connection is replaced.
+     count may start again when the control connection is replaced, and for a
+     hash when a `knocks` takes it off the list.
 
    Legs waiting to be claimed count. If any check fails the relay closes with
    `4001`. A consumer is not told which one: an outsider must not learn
@@ -224,6 +225,10 @@ first: section 2 depends on a room having exactly one control connection.
 A close code arrives over a path neither client trusts. A client uses it to
 decide when to retry and nothing else: never to conclude that access was
 removed, and never to delete anything.
+
+A client takes a connection as closed once the close has reached it. A relay
+may leave it to the client to end the TCP connection after the closing
+handshake.
 
 ## 9. What the relay keeps and sees
 
