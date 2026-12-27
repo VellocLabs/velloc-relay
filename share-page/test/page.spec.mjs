@@ -160,3 +160,32 @@ test('every name is in its own direction-isolated element', async ({ page, load 
   expect(await page.locator('bdi').allTextContents()).toEqual(['נועה', 'شجرة', 'Alder']);
   for (const name of await page.locator('bdi').all()) await expect(name).toHaveCSS('unicode-bidi', 'isolate');
 });
+
+const FALLBACK =
+  'The invite is not showing yet. If this text stays, turn on JavaScript or use a current browser, then open the link from the message again.';
+
+test.describe('without script', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the page says what it needs', async ({ page }) => {
+    await page.goto('/s#hello');
+    await expect(page.getByText(FALLBACK)).toBeVisible();
+    expect(await controls(page)).toEqual([]);
+  });
+});
+
+test('a script that does not load leaves the text for it', async ({ page, errors }) => {
+  await page.route('**/strings.js', (route) => route.abort());
+  await page.goto('/s#hello');
+  await expect(page.getByText(FALLBACK)).toBeHidden();
+  await expect(page.getByText(FALLBACK)).toBeVisible();
+  errors.length = 0;
+});
+
+test('a browser without the hash function leaves the text for it', async ({ page, errors }) => {
+  await page.addInitScript(() => Object.defineProperty(crypto, 'subtle', { value: undefined }));
+  await page.goto(`/s#${inviteWith()}`);
+  await expect(page.getByText(FALLBACK)).toBeVisible();
+  expect(await controls(page)).toEqual([]);
+  errors.length = 0;
+});

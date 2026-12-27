@@ -85,9 +85,11 @@ function copyLink(actions) {
   const status = element('p');
   status.setAttribute('role', 'status');
   const copy = button(strings.copy, async () => {
-    // Emptied first, so the same result is announced again.
+    // Empty for a moment, so a screen reader announces the same result again.
     status.textContent = '';
-    status.textContent = (await actions.copy()) ? strings.copied : strings.copyFailed;
+    const copied = await actions.copy();
+    await new Promise((done) => setTimeout(done, 100));
+    status.textContent = copied ? strings.copied : strings.copyFailed;
   });
   return [copy, note(strings.copyHint), status];
 }

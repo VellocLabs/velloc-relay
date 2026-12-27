@@ -9,7 +9,7 @@ only.
 
 | File | What |
 | --- | --- |
-| `index.html`, `style.css`, `icon.svg` | The page. The only texts here are the title and what is shown without script. |
+| `index.html`, `style.css`, `icon.svg` | The page. The only texts here are the title and what is shown when the scripts do not run. |
 | `main.js` | What happens on load: read the fragment, clear it, show a state, try to open Velloc. |
 | `invite.js` | The reader for invite codes. No DOM. |
 | `view.js` | What each state shows. |
@@ -27,8 +27,8 @@ npm test
 ```
 
 `npm start` serves the page at `http://localhost:4173/s`. The files need no
-build step, and any static server that has this directory as its root will do.
-The browser offers the hash function the reader uses only on `https` addresses
+build step, and any static server that has this directory as its root will do;
+one that has no rule for `/s` shows the same page at `/`. The browser offers the hash function the reader uses only on `https` addresses
 and on `localhost`.
 
 The vectors are provisional: written from the specification by
@@ -46,6 +46,10 @@ configured.
 - Do not add a `404.html`. Cloudflare Pages then answers every path that has
   no file, `/s` among them, with `index.html`. Another host needs a rule that
   serves `index.html` at `/s`.
+- Serve the host name over `https` only: switch on Always Use HTTPS, and HSTS
+  where the domain does not already require it. Over `http` the page cannot
+  read an invite, and anyone on the way could replace its scripts and read the
+  code. A redirect to `https` keeps the fragment.
 - A host that does not read `_headers` has to be given the same headers.
 
 ### Settings to switch off

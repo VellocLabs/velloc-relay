@@ -30,21 +30,28 @@ test('the keyboard reaches the controls in reading order', async ({ page, load, 
 });
 
 test('the result of each copy is announced', async ({ page, load }) => {
+  // Without the clipboard interface the copy is done at once, which leaves the
+  // least time between two results.
   await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } });
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    document.execCommand = () => true;
   });
   await load(inviteWith());
   const status = page.getByRole('status');
   await expect(status).toHaveCount(1);
   await expect(status).toBeEmpty();
+  // What the region holds as time passes, not what it held within one task.
   await status.evaluate((element) => {
-    window.announced = [];
-    new MutationObserver(() => window.announced.push(element.textContent)).observe(element, { childList: true });
+    window.held = [];
+    setInterval(() => element.textContent !== window.held.at(-1) && window.held.push(element.textContent), 5);
   });
   const copy = page.getByRole('button', { name: 'Copy link' });
-  for (const times of [1, 2]) {
+  for (const held of [
+    ['', 'Link copied.'],
+    ['', 'Link copied.', '', 'Link copied.'],
+  ]) {
     await copy.click();
-    await expect.poll(() => page.evaluate(() => window.announced.filter(Boolean).length)).toBe(times);
+    await expect.poll(() => page.evaluate(() => window.held)).toEqual(held);
   }
 });
 

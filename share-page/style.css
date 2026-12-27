@@ -60,6 +60,19 @@ p {
   font-size: 0.875rem;
 }
 
+/* In the page until the scripts replace it. It appears only when they are
+   late or do not run. */
+.fallback {
+  margin: 0;
+  animation: appear 0s 2s both;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
 dl {
   margin: 1.25rem 0 1.5rem;
   border-top: 1px solid var(--line);

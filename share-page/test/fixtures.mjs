@@ -50,7 +50,7 @@ export const test = base.extend({
     { auto: true },
   ],
 
-  /** Errors and console messages of level error, which no test expects. */
+  /** Errors and console messages of level error; a test that expects some empties the list. */
   errors: [
     async ({ page }, use) => {
       const errors = [];
