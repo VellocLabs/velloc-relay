@@ -25,6 +25,21 @@ export function varsFromProfile(profile) {
   return Object.fromEntries(Object.entries(profile).map(([limit, value]) => [settingName(limit), value]));
 }
 
+// A new directory for the files of one run of the runtime, which include the
+// storage of every room. Nothing in them has to last, and a slow disk under
+// them holds up all rooms at once, so they go where the system keeps files in
+// memory if it has such a place.
+async function scratchDirectory() {
+  for (const parent of ['/dev/shm', tmpdir()]) {
+    try {
+      return await mkdtemp(join(parent, 'velloc-relay-worker-'));
+    } catch {
+      // Not there or not writable: try the next place.
+    }
+  }
+  throw new Error('no directory for temporary files could be made');
+}
+
 // Starts the Worker and resolves once it listens.
 //
 //   vars       environment variables that override those of wrangler.jsonc.
@@ -36,7 +51,7 @@ export function varsFromProfile(profile) {
 // Resolves to { port, url, stop }: the port in use, the WebSocket address of
 // the relay, and a function that stops the runtime and removes its files.
 export async function startWorker({ vars = {}, port = 0, forgetful = false, log = () => {} } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), 'velloc-relay-worker-'));
+  const directory = await scratchDirectory();
   const remove = () => rm(directory, { recursive: true, force: true });
   try {
     const envFile = join(directory, 'vars.env');
