@@ -29,6 +29,7 @@ see can be checked:
 | [PROTOCOL.md](PROTOCOL.md) | The relay protocol: routes, messages, limits, close codes. |
 | [docs/channel.md](docs/channel.md) | The end-to-end encrypted channel the two clients run over a paired connection. |
 | [docs/invite-link.md](docs/invite-link.md) | The invite link, the invite code inside it, and the invite page. |
+| [tasks/](tasks/README.md) | Briefs for the pieces still to be built. |
 | `protocol-tests/` | One set of protocol cases that every relay implementation passes. |
 | `dev-relay/` | A relay for one machine, in Node. Used for development and tests. |
 | `worker/` | The same protocol as a Cloudflare Worker with one Durable Object per room. |
