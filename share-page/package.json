@@ -1,0 +1,19 @@
+{
+  "name": "velloc-share-page",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The static page a Velloc invite link opens.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "start": "node test/server.mjs",
+    "vectors": "node test/write-vectors.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}
