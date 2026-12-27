@@ -27,6 +27,12 @@ is, and what it may do, only inside their own channel.
   string field `t` naming the message. An object with an unknown `t`, a
   missing or wrongly typed field, or any field not listed here is a protocol
   error (close `1002`).
+- So is a text message that is not a JSON object, a binary message where a
+  relay message is expected, and a relay message other than the one its
+  connection may send at that point: the first message of a control or leg
+  connection is `auth`, the first message of a consumer is `knock`, and after
+  `ready` a sharer sends only `knocks`. A malformed first message is a
+  protocol error like any other, not a wrong token or a refusal.
 - Binary values inside relay messages are base64url (RFC 4648 section 5)
   without padding, in canonical form: a value whose unused trailing bits are
   not zero is a protocol error.
@@ -41,7 +47,8 @@ is, and what it may do, only inside their own channel.
 ## 1. Routes
 
 All three are WebSocket upgrades. Anything else, and any path that does not
-match exactly, is answered `404` with an empty body.
+match exactly, is answered `404` with an empty body. A request with a query
+string does not match.
 
 ```
 /r/<room>/host/control        the sharer's control connection
@@ -92,14 +99,16 @@ The relay sends on the control connection:
 ```
 
 `closed` is sent at most once for a leg: when a paired leg ends, when the
-sharer does not claim the leg in time, and when the consumer leaves before the
-claim. If no control connection exists at that moment it is not sent. A
+sharer does not claim the leg in time, and when the consumer leaves, or is
+closed by the relay, before the claim. If no control connection exists at that
+moment it is not sent. A
 control connection that replaced another may get `closed` for a leg whose
 `open` it never saw.
 
 When the control connection closes, the relay keeps paired legs running and
 admits no new consumer until a control connection has authenticated and sent
-`knocks` again.
+`knocks` again. Legs waiting to be claimed stay claimable until their time
+runs out.
 
 ## 3. Consumer connection
 
@@ -133,7 +142,8 @@ A consumer waits for `paired`. Any message it sends after `knock` and before
 2. It sends `{"t":"auth","token":"<host token>"}` as its first message.
 3. The relay checks the token as in section 2 and that `<legId>` is waiting.
    A wrong token, or none within the limit, closes `4401`; an unknown or
-   already claimed leg closes `4404`.
+   already claimed leg closes `4404`. The token is checked first: a wrong
+   token closes `4401` whether or not the leg exists.
 4. The relay pairs the leg with its consumer and sends `paired` to both.
 
 ## 5. Forwarding
@@ -146,7 +156,8 @@ When either side of a pair closes, the relay closes the other side and sends
 `closed` on the control connection. The code given to the other side is the
 closing side's code if it is `1000` or in `4410` to `4499`, and `1000`
 otherwise. Codes `4000` to `4409` are only ever originated by the relay, so a
-client cannot make its peer believe the relay refused something.
+client cannot make its peer believe the relay refused something. A close
+reason is never passed on.
 
 When the relay itself closes one side of a pair (a message too large, a
 protocol error), the other side is closed `1000`.
@@ -169,7 +180,8 @@ the room.
 
 ## 7. Limits
 
-An implementation enforces these and makes each one a setting.
+An implementation enforces these and makes each one a setting, except the
+first: section 2 depends on a room having exactly one control connection.
 
 | Limit | Default |
 | --- | --- |
