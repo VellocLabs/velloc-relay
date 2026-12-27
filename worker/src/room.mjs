@@ -27,8 +27,9 @@
 // and counts for nothing. A leg exists while its consumer is waiting or
 // paired.
 //
-// A deploy does not disconnect these connections: a version that changes this
-// layout has to read attachments written by the one before it.
+// A deploy does not disconnect the connections of a room that hibernates
+// before the new code is forced on it: a version that changes this layout has
+// to read attachments written by the one before it.
 import { DurableObject } from 'cloudflare:workers';
 
 import { decodeHex, encodeBase64url, encodeHex, fitsUtf8, parseRelayMessage, readAuth, readKnock, readKnocks, sha256 } from './encoding.mjs';
@@ -51,6 +52,9 @@ function emptyMemory() {
   return {
     // WebSocket -> state of a connection that has not ended.
     states: new Map(),
+    // WebSocket -> state of a connection that has ended. Such a connection
+    // stays with the object until the client has answered the close.
+    ended: new WeakMap(),
     // WebSocket -> the other side of its pair.
     peers: new Map(),
     // The authenticated control connection; null if there is none, undefined
@@ -206,10 +210,11 @@ export class Room extends DurableObject {
 
   // The state of a connection, from memory or from its attachment.
   #state(ws) {
-    let state = this.#memory.states.get(ws);
+    const memory = this.#memory;
+    let state = memory.states.get(ws) ?? memory.ended.get(ws);
     if (!state) {
       state = ws.deserializeAttachment() ?? { stage: 'ended' };
-      if (state.stage !== 'ended') this.#memory.states.set(ws, state);
+      (state.stage === 'ended' ? memory.ended : memory.states).set(ws, state);
     }
     return state;
   }
@@ -298,6 +303,7 @@ export class Room extends DurableObject {
     delete state.knock;
     this.#save(ws, state);
     memory.states.delete(ws);
+    memory.ended.set(ws, state);
     memory.peers.delete(ws);
     if (memory.control === ws) {
       memory.control = null;
@@ -378,6 +384,7 @@ export class Room extends DurableObject {
     if (pending >= this.#limits.pendingConsumersPerRoom) {
       state.stage = 'ended';
       this.#save(ws, state);
+      this.#memory.ended.set(ws, state);
       this.#left = true;
       ws.close(4001);
     } else {
@@ -548,13 +555,18 @@ export class Room extends DurableObject {
   }
 
   // Section 5: passes one message of a paired connection to the other side.
+  // The object cannot make a sender wait, so what the other side is slow to
+  // take waits in the runtime. Once more than `backlogBytes` waits for it,
+  // that side is closed and the pair ends.
   #forward(ws, state, message) {
-    const limit = this.#limits.forwardedMessageBytes;
+    const limits = this.#limits;
+    const limit = limits.forwardedMessageBytes;
     const fits = typeof message === 'string' ? fitsUtf8(message, limit) : message.byteLength <= limit;
     if (!fits) return this.#close(ws, state, 1009);
     const peer = this.#peer(ws, state);
-    if (peer) this.#send(peer, message);
-    return undefined;
+    if (!peer) return undefined;
+    if (peer.bufferedAmount > limits.backlogBytes) return this.#close(peer, this.#state(peer), 1000);
+    return this.#send(peer, message);
   }
 
   // Logs the connection counts of the room after a connection with `state`

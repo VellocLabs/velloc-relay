@@ -1,9 +1,11 @@
 // Tests of the Worker for what the protocol cases do not reach: its settings,
 // its default limits, and what it does without another event in the room.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import net from 'node:net';
 import { test } from 'node:test';
 
-import { newKnock, newLegId, newRoom, paths, request, scene } from '../../protocol-tests/lib/harness.mjs';
+import { newKnock, newLegId, newRoom, paths, request, scene, sleep } from '../../protocol-tests/lib/harness.mjs';
 import { startWorker } from '../local.mjs';
 
 // Starts the Worker for one test and points the scripted clients at it.
@@ -101,4 +103,81 @@ test('a message over what the platform delivers closes its connection 1009 and t
   await pair.consumer.expectClose(1009, 20_000);
   await pair.leg.expectClose(1000);
   await control.expectJson({ t: 'closed', leg: pair.legId });
+});
+
+test('a side that takes nothing ends the pair once more than the backlog limit waits for it', async (t) => {
+  await workerFor(t, { BACKLOG_BYTES: 1024 * 1024 });
+  const s = scene(t);
+  const { room, knock, control } = await s.room();
+  const pair = await s.pair(control, room, knock);
+  // The sharer's half stops reading. The consumer sends far more than the
+  // limit and than the two machines' network buffers take.
+  pair.leg.ws.pause();
+  const chunk = Buffer.alloc(1024 * 1024);
+  let sent = 0;
+  while (pair.consumer.closed === null && sent < 256) {
+    await pair.consumer.send(chunk).catch(() => {});
+    sent += 1;
+  }
+  const closed = await pair.consumer.expectClose(1000);
+  assert.equal(closed.reason, '');
+  await control.expectJson({ t: 'closed', leg: pair.legId });
+  // The room goes on working.
+  await s.pair(control, room, knock);
+});
+
+// Opens a WebSocket by hand and stays silent. Resolves to the socket and a
+// promise of the first frame the relay sends.
+function silentClient(worker, path) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(worker.port, '127.0.0.1', () => {
+      socket.write(
+        `GET ${path} HTTP/1.1\r\nHost: relay\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n` +
+          `Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${randomBytes(16).toString('base64')}\r\n\r\n`,
+      );
+    });
+    socket.on('error', reject);
+    socket.once('data', (head) => {
+      assert.match(head.toString('latin1'), /^HTTP\/1\.1 101 /);
+      const rest = head.subarray(head.indexOf('\r\n\r\n') + 4);
+      const frame = rest.length > 0 ? Promise.resolve(rest) : new Promise((next) => socket.once('data', next));
+      resolve({ socket, frame });
+    });
+  });
+}
+
+test('a connection that never answers its close counts for nothing and disturbs nothing', async (t) => {
+  const pendingConsumersPerRoom = 2;
+  const worker = await workerFor(t, { FIRST_MESSAGE_MS: 300, PENDING_CONSUMERS_PER_ROOM: pendingConsumersPerRoom });
+  const s = scene(t);
+  const { room, knock, control } = await s.room();
+
+  // More silent consumers than may wait: some are closed 4001 at once and
+  // the others 1002 when their time is up. None answers.
+  const silent = [];
+  for (let i = 0; i < pendingConsumersPerRoom + 3; i += 1) silent.push(await silentClient(worker, paths.consumer(room)));
+  t.after(() => silent.forEach(({ socket }) => socket.destroy()));
+  const codes = [];
+  for (const { frame } of silent) {
+    const bytes = await frame;
+    assert.equal(bytes[0], 0x88, 'a close frame');
+    codes.push(bytes.readUInt16BE(2));
+  }
+  assert.deepEqual(codes.sort(), [1002, 1002, 4001, 4001, 4001]);
+
+  // What such a connection still sends is ignored: a masked text frame.
+  for (const { socket } of silent) socket.write(Buffer.from([0x81, 0x81, 0, 0, 0, 0, 0x78]));
+  await sleep(100);
+
+  // They take no place among the consumers that have sent no first message,
+  // and the room admits and pairs as before.
+  const waiting = [];
+  for (let i = 0; i < pendingConsumersPerRoom; i += 1) waiting.push(await s.connect(paths.consumer(room), `consumer ${i + 1}`));
+  for (const consumer of waiting) await consumer.expectAlive();
+  await waiting[0].sendJson({ t: 'knock', value: knock.value });
+  const open = await control.json();
+  assert.equal(open.t, 'open');
+  const leg = await s.claim(room, open.leg);
+  await leg.expectJson({ t: 'paired' });
+  await waiting[0].expectJson({ t: 'paired' });
 });

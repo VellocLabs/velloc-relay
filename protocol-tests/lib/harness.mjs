@@ -5,6 +5,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
+import tls from 'node:tls';
 import { WebSocket } from 'ws';
 
 // The limits the relay under test was started with.
@@ -16,16 +18,17 @@ export const WAIT = 5000;
 export const QUIET = 300;
 // How far past a time limit a case waits before it causes a room event.
 export const PAST = 250;
-// How long a client waits for the relay to end the TCP connection after the
-// closing handshake before it ends the connection itself. The close it
-// reports is the one the relay sent either way. Not longer than PAST, so that
-// a relay which leaves the TCP connection to the client is seen to close on
-// time.
+// How long a client waits for the relay to end the TCP connection once both
+// sides have sent their close, before it ends the connection itself. Not
+// longer than PAST, so that a relay which leaves the TCP connection to the
+// client is seen to close on time.
 export const CLOSE_WAIT = 250;
 
 // How long a case leaves a room without events so that a relay which clears
-// what it holds in memory about an idle room has done so.
-export const IDLE = 12_000;
+// what it holds in memory about a room after 10 seconds without events has
+// done so. A relay may count the passing of a time limit as an event, so the
+// longest one is allowed for first.
+export const IDLE = Math.max(profile.firstMessageMs, profile.claimMs) + 10_000 + 2_000;
 
 export function relayUrl() {
   const url = process.env.RELAY_URL;
@@ -38,9 +41,10 @@ export function httpUrl() {
 }
 
 // Sends one HTTP request to the relay, as a WebSocket upgrade unless
-// `upgrade` is false. Resolves to { status, body } of the answer, with status
-// 101 if the relay accepted the upgrade.
-export function request(path, { method = 'GET', upgrade = true } = {}) {
+// `upgrade` is false. `without` names headers of the upgrade to leave out and
+// `headers` gives headers to add or replace. Resolves to { status, body } of
+// the answer, with status 101 if the relay accepted the upgrade.
+export function request(path, { method = 'GET', upgrade = true, without = [], headers: given = {} } = {}) {
   const url = new URL(httpUrl() + path);
   const headers = upgrade
     ? {
@@ -50,6 +54,8 @@ export function request(path, { method = 'GET', upgrade = true } = {}) {
         'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
       }
     : {};
+  for (const name of without) delete headers[name];
+  Object.assign(headers, given);
   return new Promise((resolve, reject) => {
     const outgoing = (url.protocol === 'https:' ? https : http).request(
       { protocol: url.protocol, hostname: url.hostname, port: url.port, path, method, headers },
@@ -109,6 +115,21 @@ export function nonCanonical(text) {
   return text.slice(0, -1) + alphabet[last + 1];
 }
 
+// Opens the TCP connection of a client. A client reports a close only when
+// this connection has ended, and it ends its own side of it once both sides
+// have sent their close. From then the relay has CLOSE_WAIT to end the
+// connection; after that the client ends it. The close the client reports is
+// the one the relay sent either way.
+function openSocket(options) {
+  const socket = relayUrl().startsWith('wss:')
+    ? tls.connect({ ...options, path: undefined, servername: options.servername ?? (net.isIP(options.host) ? '' : options.host) })
+    : net.connect({ ...options, path: undefined });
+  socket.once('finish', () => {
+    setTimeout(() => socket.destroy(), CLOSE_WAIT).unref();
+  });
+  return socket;
+}
+
 // One WebSocket connection to the relay. What arrives is queued as events
 // { kind: 'text', text } | { kind: 'binary', data } | { kind: 'close', code,
 // reason, at } and read in order with the methods below.
@@ -125,7 +146,7 @@ export class Client {
     // than the start of any deadline the relay sets on accepting it.
     this.openedAt = null;
     this.closed = null;
-    this.ws = new WebSocket(relayUrl() + path, { perMessageDeflate: false, closeTimeout: CLOSE_WAIT });
+    this.ws = new WebSocket(relayUrl() + path, { perMessageDeflate: false, createConnection: openSocket });
     this.opened = new Promise((resolve, reject) => {
       this.ws.once('open', () => {
         this.openedAt = performance.now();

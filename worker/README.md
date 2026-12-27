@@ -24,7 +24,8 @@ fills in or decides the following; everything else stays as it is.
 | `durable_objects`, `exports` | file | Leave. The first deploy creates the class with the SQLite storage backend, which the platform requires for a new class and which the Free plan also offers. |
 | `compatibility_date` | file | Leave, or raise it after running the tests on the new date. |
 | Logs | `observability` | On, with invocation logs off. See [Logs](#logs) before changing it. |
-| Connections per source address | a rate limiting rule of the zone, outside this file | PROTOCOL.md section 7 asks a deployment for it; the Worker does not do it. |
+| `durable_objects.code_update_strategy` | file, not set | The platform's default applies: a room that is in use keeps the old code for up to 300 seconds after a deploy and is then reset, which drops its connections. A room that hibernates first keeps them. |
+| Connections per source address | a rule of the zone, outside this file | PROTOCOL.md section 7 asks a deployment for it; the Worker does not do it. Limit the connections one address may have open at a time, not only how fast it opens them: see [Beyond the protocol](#beyond-the-protocol). |
 
 Deploy from this directory with Wrangler, which is not among the dependencies
 here because its own dependencies are not all under the licences this
@@ -52,6 +53,7 @@ bytes. A variable that is left out keeps its default.
 | `CLAIM_MS` | Time for the sharer to claim a leg | 10000 |
 | `FORWARDED_MESSAGE_BYTES` | Size of one forwarded message | 33554432 |
 | `RELAY_MESSAGE_BYTES` | Size of one relay message | 16384 |
+| `BACKLOG_BYTES` | Not in PROTOCOL.md: how much may wait to be sent to one side of a pair before a further message for it ends the pair | 33554432 |
 
 A value must be a positive integer. The two sizes cannot be over 32 MiB, the
 largest message the platform delivers to an object. `KNOCKS_PER_ROOM` and
@@ -98,8 +100,9 @@ for the object are deleted.
 The heartbeat is answered by the runtime (`setWebSocketAutoResponse`) and does
 not wake the object.
 
-A deploy does not disconnect clients: the next version reads the attachments
-this one wrote.
+A deploy does not disconnect the clients of a room that hibernates before the
+new code is forced on it, so the next version reads the attachments this one
+wrote.
 
 ## What is billed
 
@@ -137,7 +140,9 @@ itself, so the tests read the file a deploy reads. `npm test` runs:
    ([test/forgetful.mjs](test/forgetful.mjs)), which shows that a room rebuilds
    everything it needs from its connections.
 2. [test/](test/): the settings, the default limits, the largest settings an
-   attachment allows, and deadlines that pass with no other event in the room.
+   attachment allows, deadlines that pass with no other event in the room, a
+   side of a pair that takes nothing, and connections that never answer
+   their close.
 
 ## Beyond the protocol
 
@@ -146,8 +151,22 @@ itself, so the tests read the file a deploy reads. `npm test` runs:
 - The runtime reads a whole message of up to 32 MiB before the object sees it,
   so a connection can make the relay read that much before it is closed
   `1009` for passing a smaller limit.
-- The object forwards a message when it arrives and cannot slow a sender
-  down: what the other side has not taken yet waits in the runtime.
+- The object forwards a message when it arrives and cannot make a sender
+  wait: what the other side has not taken yet waits in the runtime, in the
+  object's memory. When a message arrives for a side that already has more
+  than `BACKLOG_BYTES` waiting, that side is closed `1000` and the pair ends
+  as when the relay closes one side. A transfer to a side much slower than
+  its sender therefore fails once that much is waiting. Each side of each leg
+  can hold up to `BACKLOG_BYTES` and one more message, so with the default
+  sizes a few stalled legs can pass the memory the platform gives an object,
+  which resets it and drops the room's connections; lower
+  `FORWARDED_MESSAGE_BYTES` and `BACKLOG_BYTES` to rule that out.
+- A connection the relay has closed stays with the object until the client
+  answers the close or disconnects. It counts toward no limit of the protocol
+  and what it sends is ignored, but it still takes one of the 32,768
+  connections an object may have, and each message it sends still wakes the
+  object. The Worker has no way to drop it. This is why the limit on
+  connections per source address has to bound how many are open at a time.
 - In the local runtime, a connection the relay closes before the client has
   sent any message completes the closing handshake but is left for the client
   to disconnect. Whether the platform does the same is not known.

@@ -59,11 +59,12 @@ on `admissionsPerKnock > legsPerKnock`, and on `firstMessageMs < claimMs`.
   before the first message of a connection that is opened afterwards.
 - A relay may clear what it holds in memory about a room between events.
   The cases in `cases/idle.test.mjs` leave a room without events, heartbeats
-  aside, for 12 seconds and check that the room is as it was.
+  aside, for the longest time limit of the profile and 12 seconds more, and
+  check that the room is as it was.
 - A relay may leave it to the client to end the TCP connection after the
-  closing handshake. The scripted clients wait a quarter of a second for the
-  relay and then end it themselves; the close they report is the one the
-  relay sent.
+  closing handshake. Once both sides have sent their close, the scripted
+  clients wait a quarter of a second for the relay to end the connection and
+  then end it themselves; the close they report is the one the relay sent.
 
 ## What the cases cannot show
 

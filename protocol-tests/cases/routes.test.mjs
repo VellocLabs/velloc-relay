@@ -22,6 +22,21 @@ describe('1 routes', { concurrency: true }, () => {
     }
   });
 
+  test('1: an upgrade to a route that is not a WebSocket handshake a relay can complete is answered 404 with an empty body', async () => {
+    const room = newRoom();
+    const broken = {
+      'no Sec-WebSocket-Key': { without: ['Sec-WebSocket-Key'] },
+      'no Sec-WebSocket-Version': { without: ['Sec-WebSocket-Version'] },
+      'a version other than 13': { headers: { 'Sec-WebSocket-Version': '12' } },
+      'another protocol to upgrade to': { headers: { Upgrade: 'h2c' } },
+    };
+    for (const path of [paths.control(room), paths.leg(room, newLegId()), paths.consumer(room)]) {
+      for (const [what, options] of Object.entries(broken)) {
+        assert.deepEqual(await request(path, options), { status: 404, body: '' }, `${path} with ${what}`);
+      }
+    }
+  });
+
   test('1: any other path is answered 404 with an empty body', async () => {
     const { id } = newRoom();
     const leg = newLegId();
