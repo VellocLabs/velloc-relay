@@ -144,13 +144,22 @@ On load, with script:
    staying in browser history; it does not guarantee it.
 3. Show the page for the state (below). Everything is shown at once: a web
    page cannot know whether Velloc is installed, so there is no "installed"
-   branch and no "opening…" screen.
+   branch and no "opening…" screen. The states are tried in this order: no
+   code, the result of reading, expired, phone.
 4. If the code is `ok`, not expired, and the device is not a phone: try once
    to open `velloc://share/#vshare1.<code>`, after the page is shown, so a
    browser's question never covers an empty page. The attempt is a top-level
-   navigation (`location.assign`) inside `try`/`catch`; a failure is silent.
-   Once per page load, not again when the page is restored or navigated back
-   to.
+   navigation (`location.assign`) inside `try`/`catch`; the page says nothing
+   about a failure, though a browser may show a message of its own. Once per
+   page load, not again when the page is restored or navigated back to. In a
+   tab that is not visible the attempt waits until it is.
+
+`<code>` in the opened link is the code as section 2 reads it, without what
+was dropped from its end or stands around it.
+
+A link pasted into the address bar of a tab that already shows the page
+changes only the fragment, and the browser does not load the page. The page
+then loads itself again, so the new link is handled from step 1.
 
 A device counts as a **phone** when `navigator.userAgentData.mobile` is true,
 or the user agent matches `Android|iPhone|iPad|iPod|Mobile`, or the platform
@@ -161,15 +170,18 @@ desktop). When in doubt it is a phone: no open attempt.
 
 | State | Shown |
 | --- | --- |
-| normal | Who is sharing and what (names, model count, allowance, use-by date, places), an **Open in Velloc** button, how to get Velloc and that the beta version is needed, a **Copy link** button with one line on where to paste it in Velloc, and a line for when nothing happens: open this page in a regular browser. |
+| normal | Who is sharing and what (names, model count, allowance, use-by date, places), an **Open in Velloc** button, how to get Velloc and that the beta version is needed, a **Copy link** button with one line on where to paste it in Velloc, and a line for when nothing happens: copy the link and open it in a regular browser. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
 | unreadable | The link is not a complete invite; ask the sender for it again. No open attempt, no buttons that act on a code. This covers `notAnInvite`, `incomplete` and `invalid`. |
 | no code | The page was loaded without a fragment (reloaded, restored, or the bare address): open the link from the message again. Nothing else. |
-| newer version | This invite was made by a newer Velloc; update Velloc. **Copy link** stays. |
-| expired | Who it was from, and that it can no longer be used; ask them for a new one. No open attempt, no **Open in Velloc**. **Copy link** stays, because the page judges by this device's clock, which may be wrong. |
-| phone | The normal content without the open attempt and without **Open in Velloc**: Velloc runs on a computer, so open this link there. **Copy link** stays. |
+| newer version | This invite was made by a newer Velloc; update Velloc. **Copy link** stays, with its line. |
+| expired | Who it was from, and that it can no longer be used; ask them for a new one. No open attempt, no **Open in Velloc**. **Copy link** stays, with its line, because the page judges by this device's clock, which may be wrong. |
+| phone | The normal content without the open attempt, without **Open in Velloc** and without the line for when nothing happens: Velloc runs on a computer, so open this link there. **Copy link** stays, with its line. |
 
 The page cannot know whether the places are used up or the invite was
 cancelled, and says nothing about either.
+
+Without script the page cannot read the invite. It then says only that it
+needs JavaScript and to open the link from the message again.
 
 ### Rules
 
@@ -177,7 +189,10 @@ cancelled, and says nothing about either.
   its own direction-isolated element.
 - The page says that what it shows comes from the invite itself and has not
   been checked.
-- **Copy link** copies the full `https://` link from memory.
+- **Copy link** copies the full `https://` link from memory: the address the
+  page was loaded with, unchanged.
+- The link to get Velloc opens in a new tab. Coming back to a page that was
+  left loads it without its code.
 - No third-party resource of any kind: no analytics, fonts, images, styles or
   scripts from another origin. All script and style are files of the page's
   own origin; no inline script.
@@ -188,7 +203,8 @@ cancelled, and says nothing about either.
   - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   - `Referrer-Policy: no-referrer`
   - `X-Content-Type-Options: nosniff`
-  - `Cache-Control: no-store` for the HTML
+  - `Cache-Control: no-store` for the HTML; a deployment may send it with
+    every response
 - Whatever the host can add to a page by itself (analytics beacons, script
   rewriting, address obfuscation) is switched off in the host's settings.
 - Accessible by keyboard and screen reader: real buttons and links in reading
