@@ -180,8 +180,9 @@ desktop). When in doubt it is a phone: no open attempt.
 The page cannot know whether the places are used up or the invite was
 cancelled, and says nothing about either.
 
-Without script the page cannot read the invite. It then says only that it
-needs JavaScript and to open the link from the message again.
+When the scripts do not run, or not to the end, the page says only that it
+needs JavaScript and a current browser, and to open the link from the message
+again. The hash in section 2 is available to a page only over `https`.
 
 ### Rules
 

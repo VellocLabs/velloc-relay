@@ -5,7 +5,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, join } from 'node:path';
+import { extname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -37,8 +37,6 @@ function parseHeaders(text) {
 }
 
 async function fileFor(path) {
-  // `path` comes from a parsed URL and starts with a slash, so it holds no
-  // `..` segments. An encoded one names no file.
   if (!path.endsWith('/')) {
     try {
       return { type: TYPES[extname(path)] ?? 'application/octet-stream', body: await readFile(join(ROOT, path)) };
@@ -52,7 +50,8 @@ async function fileFor(path) {
 const rules = parseHeaders(await readFile(join(ROOT, '_headers'), 'utf8'));
 
 const server = createServer(async (request, response) => {
-  const path = new URL(request.url, 'http://localhost').pathname;
+  // Starts with a slash and holds no `..`; an encoded one names no file.
+  const path = posix.normalize(`/${request.url.split('?')[0]}`);
   for (const rule of rules) {
     if (!rule.path.test(path)) continue;
     for (const [name, value] of rule.headers) response.appendHeader(name, value);

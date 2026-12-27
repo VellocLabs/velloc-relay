@@ -49,8 +49,8 @@ const HEADERS = {
   'cache-control': 'no-store',
 };
 
-test('every response has the headers', async ({ request }) => {
-  for (const path of [...OWN_FILES, '/', '/s?x=1', '/index.html', '/nothing-here', '/no/such/file.js']) {
+test('every response has the headers', async ({ request, baseURL }) => {
+  for (const path of [...OWN_FILES, '/', '/s?x=1', '/index.html', `${baseURL}//`, '/nothing-here', '/no/such/file.js']) {
     const response = await request.get(path);
     expect(response.status(), path).toBe(200);
     expect(response.headers(), path).toMatchObject(HEADERS);
