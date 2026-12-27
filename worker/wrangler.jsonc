@@ -1,0 +1,45 @@
+// Deployment configuration of the relay. Nothing here names an account or a
+// real address: README.md lists what the person deploying fills in.
+{
+  "name": "velloc-relay",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-01",
+
+  // The relay answers only at the address in `routes`.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Placeholder. Replace the pattern with the host name the clients dial.
+  "routes": [{ "pattern": "relay.example.com", "custom_domain": true }],
+
+  // One object per room, addressed by the room in the path. The class is
+  // declared with the SQLite storage backend, which the platform requires
+  // for a new class; the relay stores nothing in it but one alarm per room.
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "exports": {
+    "Room": { "type": "durable-object", "storage": "sqlite" }
+  },
+
+  // The limits of PROTOCOL.md section 7 with their defaults. Times are in
+  // milliseconds and sizes in bytes.
+  "vars": {
+    "LEGS_PER_ROOM": 12,
+    "LEGS_PER_KNOCK": 2,
+    "ADMISSIONS_PER_KNOCK": 10,
+    "ADMISSION_WINDOW_MS": 60000,
+    "KNOCKS_PER_ROOM": 64,
+    "PENDING_CONSUMERS_PER_ROOM": 16,
+    "FIRST_MESSAGE_MS": 5000,
+    "CLAIM_MS": 10000,
+    "FORWARDED_MESSAGE_BYTES": 33554432,
+    "RELAY_MESSAGE_BYTES": 16384
+  },
+
+  // Keeps the lines the relay writes itself. Invocation logs are off because
+  // they record the path of every request, which holds the whole room.
+  "observability": {
+    "logs": { "enabled": true, "invocation_logs": false }
+  }
+}

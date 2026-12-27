@@ -1,0 +1,156 @@
+# The relay as a Cloudflare Worker
+
+[PROTOCOL.md](../PROTOCOL.md) as a Cloudflare Worker with one Durable Object
+per room, on the WebSocket Hibernation API. The Worker checks the route and
+hands the upgrade to the object of the room named in the path
+([src/index.mjs](src/index.mjs)); the object is the room
+([src/room.mjs](src/room.mjs)).
+
+Nothing here is deployed by this repository, and the configuration names no
+account and no real address.
+
+## Deploying
+
+[wrangler.jsonc](wrangler.jsonc) is the whole deployment. The person deploying
+fills in or decides the following; everything else stays as it is.
+
+| Setting | Where | What to do |
+| --- | --- | --- |
+| Account | `CLOUDFLARE_ACCOUNT_ID` in the environment of the deploy | Set it. Do not add `account_id` to the file. |
+| Credentials | `CLOUDFLARE_API_TOKEN` in the environment, or `wrangler login` | Never in the file. |
+| Address | `routes[0].pattern` | Replace the placeholder `relay.example.com` with the host name the clients are built to dial (PROTOCOL.md section 10). Its zone must be in the account. |
+| `workers_dev`, `preview_urls` | file | Leave `false`: the relay then has no address but the one above. |
+| Limits | `vars` | The limits of PROTOCOL.md section 7 with their defaults, listed below. |
+| `durable_objects`, `exports` | file | Leave. The first deploy creates the class with the SQLite storage backend, which the platform requires for a new class and which the Free plan also offers. |
+| `compatibility_date` | file | Leave, or raise it after running the tests on the new date. |
+| Logs | `observability` | On, with invocation logs off. See [Logs](#logs) before changing it. |
+| Connections per source address | a rate limiting rule of the zone, outside this file | PROTOCOL.md section 7 asks a deployment for it; the Worker does not do it. |
+
+Deploy from this directory with Wrangler, which is not among the dependencies
+here because its own dependencies are not all under the licences this
+repository keeps to:
+
+```
+npx wrangler deploy
+```
+
+The configuration was checked with Wrangler 4.177.0 (`deploy --dry-run`).
+
+### Limits
+
+Each is an environment variable in `vars`. Times are in milliseconds, sizes in
+bytes. A variable that is left out keeps its default.
+
+| Variable | Limit of PROTOCOL.md section 7 | Default |
+| --- | --- | --- |
+| `LEGS_PER_ROOM` | Legs per room, paired or waiting | 12 |
+| `LEGS_PER_KNOCK` | Legs per knock value, paired or waiting | 2 |
+| `ADMISSIONS_PER_KNOCK`, `ADMISSION_WINDOW_MS` | Admissions per knock value, and the time they are counted over | 10 per 60000 |
+| `KNOCKS_PER_ROOM` | Knock values per room | 64 |
+| `PENDING_CONSUMERS_PER_ROOM` | Consumer connections that have not sent their first message, per room | 16 |
+| `FIRST_MESSAGE_MS` | Time to send the first message | 5000 |
+| `CLAIM_MS` | Time for the sharer to claim a leg | 10000 |
+| `FORWARDED_MESSAGE_BYTES` | Size of one forwarded message | 33554432 |
+| `RELAY_MESSAGE_BYTES` | Size of one relay message | 16384 |
+
+A value must be a positive integer. The two sizes cannot be over 32 MiB, the
+largest message the platform delivers to an object. `KNOCKS_PER_ROOM` and
+`ADMISSIONS_PER_KNOCK` together must satisfy
+`KNOCKS_PER_ROOM × (32 + 8 × ADMISSIONS_PER_KNOCK) + 256 ≤ 16384`, because the
+list of knock values and their admission times are kept in one WebSocket
+attachment; the defaults take 7424 of those bytes. With a setting that is not
+valid the Worker answers every upgrade `503` and logs which one.
+
+### Logs
+
+The room writes one line when a connection comes or goes: the first 8
+characters of the room and the counts of its connections. It writes no byte
+counts, since keeping them across hibernation would mean rewriting an
+attachment for every forwarded message.
+
+Invocation logs are off in the configuration because they record the path of
+every request, and the path holds the whole room. For the same reason do not
+turn on traces or a log push for this Worker without removing the path from
+them. Setting `observability.logs.enabled` to `false` keeps nothing.
+
+## How a room is kept
+
+An object is rebuilt with empty memory each time it wakes, so a room keeps
+what it knows with its connections:
+
+| What | Where |
+| --- | --- |
+| Role of a connection, and the leg id of the two halves of a leg | Tags of the connection |
+| Stage of a connection, its deadline, the hash a consumer was admitted with | Attachment of the connection |
+| List of knock value hashes, and the admission times of each | Attachment of the control connection; both go when it is replaced or closes |
+| The earliest deadline of any connection | One alarm, the only use of the storage API |
+
+Time limits are deadlines in attachments. They are checked before every event
+of the room, and one alarm at the earliest of them closes a connection that
+is due when nothing else happens in the room. A timer was not used: a pending
+`setTimeout` keeps an object from hibernating, so the object is billed for as
+long as the timer runs, and a timer is lost with the object's memory. Deadlines
+checked only on the next event would cost nothing, but would leave a consumer
+whose leg is never claimed waiting until something else happened in the room.
+When the last connection of a room goes, the alarm and everything else stored
+for the object are deleted.
+
+The heartbeat is answered by the runtime (`setWebSocketAutoResponse`) and does
+not wake the object.
+
+A deploy does not disconnect clients: the next version reads the attachments
+this one wrote.
+
+## What is billed
+
+From the platform's documentation as read in December 2026; the pull request
+that added this directory links each statement.
+
+- A connection is one request to the Worker and one to the object. It writes
+  the alarm (one row written) unless an earlier alarm already covers its
+  deadline, and that alarm later runs once (one request).
+- A relay message or a forwarded message arriving at the object wakes it and
+  counts as one twentieth of a request. Sending is not billed, and neither is
+  transfer.
+- A heartbeat costs nothing and wakes nothing.
+- Duration is billed only while the object handles an event: between events it
+  can hibernate, and an object that can is not billed.
+- When the last connection of a room goes, deleting what is stored counts as
+  rows written.
+
+## Running and testing it here
+
+```
+npm ci            # at the root: the protocol cases and their one dependency
+cd worker
+npm ci            # the local runtime (workerd) and the bundler it calls
+npm test
+npm start -- --port 8787 --limits ../protocol-tests/profile.json
+```
+
+[local.mjs](local.mjs) starts the Worker in workerd from `wrangler.jsonc`
+itself, so the tests read the file a deploy reads. `npm test` runs:
+
+1. [run-cases.mjs](run-cases.mjs): the protocol cases with the limits of
+   `protocol-tests/profile.json`, twice. The second time every room forgets
+   what it holds in memory before each event
+   ([test/forgetful.mjs](test/forgetful.mjs)), which shows that a room rebuilds
+   everything it needs from its connections.
+2. [test/](test/): the settings, the default limits, the largest settings an
+   attachment allows, and deadlines that pass with no other event in the room.
+
+## Beyond the protocol
+
+- A failure of the relay itself (a setting that is not valid, an object that
+  cannot be reached) is answered `503` with an empty body.
+- The runtime reads a whole message of up to 32 MiB before the object sees it,
+  so a connection can make the relay read that much before it is closed
+  `1009` for passing a smaller limit.
+- The object forwards a message when it arrives and cannot slow a sender
+  down: what the other side has not taken yet waits in the runtime.
+- In the local runtime, a connection the relay closes before the client has
+  sent any message completes the closing handshake but is left for the client
+  to disconnect. Whether the platform does the same is not known.
+- A path followed by an empty query (`/r/<room>/rt?`) does not match when the
+  `?` reaches the Worker, as it does in the local runtime. Whether the
+  platform passes it on is not known.

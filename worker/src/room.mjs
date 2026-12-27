@@ -1,0 +1,583 @@
+// One room of PROTOCOL.md as a Durable Object that uses the WebSocket
+// Hibernation API. The object is rebuilt with empty memory each time it wakes,
+// so everything a room knows is kept with its connections:
+//
+//   tags         'control', 'consumer' or 'host' (the sharer's half of a
+//                leg), and for the two halves of a leg 'leg:<legId>'.
+//   attachment   the state of the connection, described below.
+//   one alarm    at the earliest deadline of any connection.
+//
+// State in the attachment of a connection, by role:
+//
+//   every role   role, room (64 hexadecimal characters), stage, and due: the
+//                time in milliseconds at which a waiting connection is closed.
+//   control      stage 'new' until it has authenticated, then 'ready'. Once
+//                ready: knocks, the admitted knock value hashes one after
+//                another (null until the first `knocks`, which is when the
+//                room has a sharer), and admitted, for each hash the times of
+//                its admissions inside the window (0 marks a free place).
+//   consumer     leg, the leg id minted when it connected. Stage 'new' until
+//                its first message, 'waiting' from its admission until the
+//                sharer claims the leg, then 'paired'. From admission on:
+//                knock, the hash of its knock value as canonical text.
+//   host         leg, the leg id of its route. Stage 'new' until it has
+//                claimed the leg, then 'paired'.
+//
+// A connection the relay has closed, or that has closed, has stage 'ended'
+// and counts for nothing. A leg exists while its consumer is waiting or
+// paired.
+//
+// A deploy does not disconnect these connections: a version that changes this
+// layout has to read attachments written by the one before it.
+import { DurableObject } from 'cloudflare:workers';
+
+import { decodeHex, encodeBase64url, encodeHex, fitsUtf8, parseRelayMessage, readAuth, readKnock, readKnocks, sha256 } from './encoding.mjs';
+import { limitsFrom } from './limits.mjs';
+import { matchRoute } from './routes.mjs';
+
+const HASH_BYTES = 32;
+
+// readyState of a WebSocket that has not begun to close.
+const OPEN = 1;
+
+// The code given to the other side of a pair when one side closes with `code`.
+function passedOnCode(code) {
+  return code === 1000 || (code >= 4410 && code <= 4499) ? code : 1000;
+}
+
+// What the object holds in memory between events. All of it can be rebuilt
+// from the connections.
+function emptyMemory() {
+  return {
+    // WebSocket -> state of a connection that has not ended.
+    states: new Map(),
+    // WebSocket -> the other side of its pair.
+    peers: new Map(),
+    // The authenticated control connection; null if there is none, undefined
+    // if not looked up yet.
+    control: undefined,
+    // For that connection: hash as canonical text -> its place in the list.
+    places: null,
+    // The earliest deadline of any connection; Infinity if there is none,
+    // undefined if not worked out yet.
+    due: undefined,
+    // The time of the stored alarm; null if there is none, undefined if not
+    // known.
+    alarm: undefined,
+    // False once nothing is stored for the room; undefined if not known.
+    stored: undefined,
+  };
+}
+
+export class Room extends DurableObject {
+  // A subclass that sets this forgets what the object holds in memory before
+  // every event, as if the object woke for each one. No client can tell the
+  // difference; the tests use it to run every case that way.
+  static forgetful = false;
+
+  #limits;
+  #memory = emptyMemory();
+  // Settles when the events that have arrived so far are done.
+  #tail = Promise.resolve();
+  // Whether a connection has ended during the event being handled.
+  #left = false;
+
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.#limits = limitsFrom(env);
+    // Section 6: the runtime answers the heartbeat itself, without waking the
+    // object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  // Accepts the WebSocket upgrade of one of the three routes.
+  async fetch(request) {
+    const route = matchRoute(request);
+    if (!route) return new Response(null, { status: 404 });
+    const pair = new WebSocketPair();
+    await this.#event((now) => this.#accept(pair[1], route, now));
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async webSocketMessage(ws, message) {
+    await this.#event((now) => this.#message(ws, message, now));
+  }
+
+  async webSocketClose(ws, code) {
+    await this.#event(() => {
+      const state = this.#state(ws);
+      if (state.stage !== 'ended') {
+        this.#leave(ws, state, passedOnCode(code));
+        // Completes the closing handshake the client began. A code that
+        // cannot be sent back (none was given, or the connection was cut) is
+        // left out.
+        try {
+          ws.close(code);
+        } catch {
+          try {
+            ws.close();
+          } catch {
+            // The connection is already gone.
+          }
+        }
+      }
+      this.#left = true;
+      this.#log(state);
+    });
+  }
+
+  // The runtime reports here a frame it refuses, such as a message over the
+  // size the platform delivers, and leaves the connection open.
+  async webSocketError(ws, error) {
+    await this.#event(() => {
+      const state = this.#state(ws);
+      this.#close(ws, state, /\b1009\b/.test(String(error)) ? 1009 : 1002);
+      this.#left = true;
+      this.#log(state);
+    });
+  }
+
+  // The deadlines are enforced before every event, this one included.
+  async alarm() {
+    await this.#event(() => {
+      this.#memory.alarm = null;
+    });
+  }
+
+  // Runs `handle(now)` as the next event of the room. Events run one after
+  // another, each to its end, in the order they arrived. Before each one,
+  // every connection whose deadline has passed is closed; after it, the alarm
+  // is brought up to date.
+  #event(handle) {
+    const run = this.#tail.then(async () => {
+      if (this.constructor.forgetful) this.#memory = emptyMemory();
+      this.#left = false;
+      const now = Date.now();
+      this.#expire(now);
+      const before = this.#earliest();
+      try {
+        await handle(now);
+      } finally {
+        await this.#settle(before);
+      }
+    });
+    this.#tail = run.catch(() => {});
+    return run;
+  }
+
+  // Section 7: closes every connection whose deadline has passed.
+  #expire(now) {
+    if (this.#earliest() > now) return;
+    for (const ws of this.ctx.getWebSockets()) {
+      const state = this.#state(ws);
+      if (state.due === undefined || state.due > now) continue;
+      if (state.role !== 'consumer') this.#close(ws, state, 4401);
+      else this.#close(ws, state, state.stage === 'new' ? 1002 : 4002);
+      this.#log(state);
+    }
+  }
+
+  // Keeps the alarm no later than the earliest deadline, given that deadline
+  // as it was when the event began. With no connection left, removes whatever
+  // is stored for the room.
+  async #settle(before) {
+    const memory = this.#memory;
+    const due = this.#earliest();
+    if (due !== Infinity) {
+      // An alarm that is not known is one an earlier event set, no later
+      // than the earliest deadline of that time.
+      const covered = memory.alarm === undefined ? due >= before : memory.alarm !== null && memory.alarm <= due;
+      if (!covered) {
+        await this.ctx.storage.setAlarm(due);
+        memory.alarm = due;
+        memory.stored = true;
+      }
+      return;
+    }
+    if (!this.#left || memory.stored === false) return;
+    for (const ws of this.ctx.getWebSockets()) {
+      if (this.#state(ws).stage !== 'ended') return;
+    }
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    memory.alarm = null;
+    memory.stored = false;
+  }
+
+  // The state of a connection, from memory or from its attachment.
+  #state(ws) {
+    let state = this.#memory.states.get(ws);
+    if (!state) {
+      state = ws.deserializeAttachment() ?? { stage: 'ended' };
+      if (state.stage !== 'ended') this.#memory.states.set(ws, state);
+    }
+    return state;
+  }
+
+  #save(ws, state) {
+    ws.serializeAttachment(state);
+  }
+
+  // Sets or, with undefined, removes the deadline of a connection. The
+  // caller saves the state.
+  #setDue(state, due) {
+    const memory = this.#memory;
+    const was = state.due;
+    if (due === undefined) delete state.due;
+    else state.due = due;
+    if (memory.due === undefined) return;
+    if (due !== undefined && due <= memory.due) memory.due = due;
+    else if (was === memory.due) memory.due = undefined;
+  }
+
+  // The earliest deadline of any connection, or Infinity.
+  #earliest() {
+    const memory = this.#memory;
+    if (memory.due === undefined) {
+      let due = Infinity;
+      for (const ws of this.ctx.getWebSockets()) {
+        const state = this.#state(ws);
+        if (state.due < due) due = state.due;
+      }
+      memory.due = due;
+    }
+    return memory.due;
+  }
+
+  // A deadline `ms` from `now`. The clock counts whole milliseconds, so one
+  // more keeps the limit a lower bound.
+  #deadline(now, ms) {
+    return now + ms + 1;
+  }
+
+  #send(ws, data) {
+    try {
+      ws.send(data);
+    } catch {
+      // The connection is gone; its close is handled when it is reported.
+    }
+  }
+
+  #sendMessage(ws, message) {
+    if (ws) this.#send(ws, JSON.stringify(message));
+  }
+
+  // The authenticated control connection, or null.
+  #control() {
+    const memory = this.#memory;
+    if (memory.control === undefined) {
+      memory.control = null;
+      for (const ws of this.ctx.getWebSockets('control')) {
+        if (this.#state(ws).stage === 'ready') memory.control = ws;
+      }
+    }
+    return memory.control;
+  }
+
+  // For the authenticated control connection with `state`: hash as canonical
+  // text -> its place in the list of knock values.
+  #places(state) {
+    const memory = this.#memory;
+    if (!memory.places) {
+      memory.places = new Map();
+      const count = state.knocks ? state.knocks.length / HASH_BYTES : 0;
+      for (let place = 0; place < count; place += 1) {
+        memory.places.set(encodeBase64url(state.knocks.subarray(place * HASH_BYTES, (place + 1) * HASH_BYTES)), place);
+      }
+    }
+    return memory.places;
+  }
+
+  // Marks a connection as ended: it no longer counts for anything.
+  #retire(ws, state) {
+    const memory = this.#memory;
+    this.#setDue(state, undefined);
+    state.stage = 'ended';
+    delete state.knocks;
+    delete state.admitted;
+    delete state.knock;
+    this.#save(ws, state);
+    memory.states.delete(ws);
+    memory.peers.delete(ws);
+    if (memory.control === ws) {
+      memory.control = null;
+      memory.places = null;
+    }
+    this.#left = true;
+  }
+
+  // Ends the connection's part in the room. `peerCode` is the code its peer
+  // is closed with if it is one side of a pair. Does nothing for a
+  // connection that has ended.
+  #leave(ws, state, peerCode) {
+    const { role, stage } = state;
+    if (stage === 'ended') return;
+    const peer = stage === 'paired' ? this.#peer(ws, state) : null;
+    this.#retire(ws, state);
+    if (peer) {
+      this.#retire(peer, this.#state(peer));
+      try {
+        peer.close(peerCode);
+      } catch {
+        // The peer is already gone.
+      }
+    }
+    // The leg is over: tell the control connection, if there is one.
+    if (stage === 'paired' || (role === 'consumer' && stage === 'waiting')) {
+      this.#sendMessage(this.#control(), { t: 'closed', leg: state.leg });
+    }
+  }
+
+  // Closes a connection from the relay's side with `code`.
+  #close(ws, state, code) {
+    this.#leave(ws, state, 1000);
+    try {
+      ws.close(code);
+    } catch {
+      // The connection is already gone.
+    }
+  }
+
+  // The other side of a paired connection, or null.
+  #peer(ws, state) {
+    const memory = this.#memory;
+    let peer = memory.peers.get(ws);
+    if (!peer) {
+      for (const other of this.ctx.getWebSockets(`leg:${state.leg}`)) {
+        const its = this.#state(other);
+        if (other !== ws && its.stage === 'paired' && its.role !== state.role) peer = other;
+      }
+      if (!peer) return null;
+      memory.peers.set(ws, peer);
+      memory.peers.set(peer, ws);
+    }
+    return peer;
+  }
+
+  // Section 1: a new connection. It gets its deadline for the first message;
+  // a consumer over the limit of those that have sent none is closed at once.
+  #accept(ws, { room, role, leg }, now) {
+    const state = { role, room, stage: 'new' };
+    let tags = ['control'];
+    if (role === 'consumer') {
+      // The id is minted here so that it can be a tag, which is fixed when
+      // the connection is accepted. The leg exists only from the admission.
+      state.leg = encodeHex(crypto.getRandomValues(new Uint8Array(16)));
+      tags = ['consumer', `leg:${state.leg}`];
+    } else if (role === 'host') {
+      state.leg = leg;
+      tags = ['host', `leg:${leg}`];
+    }
+    let pending = 0;
+    if (role === 'consumer') {
+      for (const other of this.ctx.getWebSockets('consumer')) {
+        if (this.#state(other).stage === 'new') pending += 1;
+      }
+    }
+    this.ctx.acceptWebSocket(ws, tags);
+    if (pending >= this.#limits.pendingConsumersPerRoom) {
+      state.stage = 'ended';
+      this.#save(ws, state);
+      this.#left = true;
+      ws.close(4001);
+    } else {
+      this.#memory.states.set(ws, state);
+      this.#setDue(state, this.#deadline(now, this.#limits.firstMessageMs));
+      this.#save(ws, state);
+    }
+    this.#log(state);
+  }
+
+  #message(ws, message, now) {
+    const state = this.#state(ws);
+    if (state.stage === 'ended') return undefined;
+    // The runtime answers the heartbeat before it gets here; one that does
+    // get here is answered the same way and goes no further.
+    if (message === 'ping') return this.#send(ws, 'pong');
+    if (state.stage === 'paired') return this.#forward(ws, state, message);
+    if (state.role === 'control') return this.#fromControl(ws, state, message);
+    if (state.role === 'consumer') return this.#fromConsumer(ws, state, message, now);
+    return this.#fromHost(ws, state, message);
+  }
+
+  // Reads a relay message. Returns the parsed object, or null after closing
+  // the connection: 1009 if it is over the size limit, 1002 if it is not a
+  // JSON object in a text message.
+  #relayMessage(ws, state, message) {
+    const limit = this.#limits.relayMessageBytes;
+    const isText = typeof message === 'string';
+    if (!(isText ? fitsUtf8(message, limit) : message.byteLength <= limit)) {
+      this.#close(ws, state, 1009);
+      return null;
+    }
+    const parsed = isText ? parseRelayMessage(message) : null;
+    if (!parsed) this.#close(ws, state, 1002);
+    return parsed;
+  }
+
+  async #tokenOpensRoom(token, room) {
+    return crypto.subtle.timingSafeEqual(await sha256(token), decodeHex(room));
+  }
+
+  // Section 2: the control connection.
+  async #fromControl(ws, state, message) {
+    const parsed = this.#relayMessage(ws, state, message);
+    if (!parsed) return;
+    if (state.stage === 'new') {
+      const token = readAuth(parsed);
+      if (!token) return this.#close(ws, state, 1002);
+      if (!(await this.#tokenOpensRoom(token, state.room))) return this.#close(ws, state, 4401);
+      const previous = this.#control();
+      if (previous) this.#close(previous, this.#state(previous), 4409);
+      this.#setDue(state, undefined);
+      state.stage = 'ready';
+      state.knocks = null;
+      this.#save(ws, state);
+      this.#memory.control = ws;
+      this.#memory.places = null;
+      this.#sendMessage(ws, { t: 'ready' });
+      return;
+    }
+    const hashes = readKnocks(parsed, this.#limits.knocksPerRoom);
+    if (!hashes) return this.#close(ws, state, 1002);
+    this.#setKnocks(ws, state, hashes);
+  }
+
+  // Replaces the list of knock values of the control connection with
+  // `hashes` (canonical text -> bytes). A hash that stays in the list keeps
+  // its admission times.
+  #setKnocks(ws, state, hashes) {
+    const per = this.#limits.admissionsPerKnock;
+    const old = this.#places(state);
+    const times = this.#admissionTimes(state);
+    const knocks = new Uint8Array(hashes.size * HASH_BYTES);
+    const admitted = new Float64Array(hashes.size * per);
+    const places = new Map();
+    for (const [text, bytes] of hashes) {
+      const place = places.size;
+      knocks.set(bytes, place * HASH_BYTES);
+      const was = old.get(text);
+      if (was !== undefined) admitted.set(times.subarray(was * per, (was + 1) * per), place * per);
+      places.set(text, place);
+    }
+    state.knocks = knocks;
+    state.admitted = admitted;
+    this.#save(ws, state);
+    this.#memory.places = places;
+  }
+
+  // The admission times of the control connection with `state`, one run of
+  // `admissionsPerKnock` places per knock value. Times kept under another
+  // setting of that limit are dropped.
+  #admissionTimes(state) {
+    const length = (state.knocks ? state.knocks.length / HASH_BYTES : 0) * this.#limits.admissionsPerKnock;
+    if (!state.admitted || state.admitted.length !== length) state.admitted = new Float64Array(length);
+    return state.admitted;
+  }
+
+  // Section 3, step 3. Records the admission if every check passes. A control
+  // connection that has begun to close no longer counts as the sharer.
+  #admit(hash, now) {
+    const limits = this.#limits;
+    const control = this.#control();
+    if (!control || control.readyState !== OPEN) return false;
+    const state = this.#state(control);
+    if (!state.knocks) return false;
+    const place = this.#places(state).get(hash);
+    if (place === undefined) return false;
+    let legs = 0;
+    let legsForHash = 0;
+    for (const ws of this.ctx.getWebSockets('consumer')) {
+      const its = this.#state(ws);
+      if (its.stage !== 'waiting' && its.stage !== 'paired') continue;
+      legs += 1;
+      if (its.knock === hash) legsForHash += 1;
+    }
+    if (legs >= limits.legsPerRoom || legsForHash >= limits.legsPerKnock) return false;
+    // A place is free if it was never used or its admission has left the
+    // window, so a free place means fewer admissions than the limit.
+    const per = limits.admissionsPerKnock;
+    const times = this.#admissionTimes(state).subarray(place * per, (place + 1) * per);
+    const free = times.findIndex((time) => time === 0 || now - time >= limits.admissionWindowMs);
+    if (free < 0) return false;
+    times[free] = now;
+    this.#save(control, state);
+    return true;
+  }
+
+  // Section 3: a consumer connection that is not paired.
+  async #fromConsumer(ws, state, message, now) {
+    const parsed = this.#relayMessage(ws, state, message);
+    if (!parsed) return;
+    // Between `knock` and `paired` a consumer may send nothing.
+    const value = state.stage === 'new' ? readKnock(parsed) : null;
+    if (!value) return this.#close(ws, state, 1002);
+    const hash = encodeBase64url(await sha256(value));
+    if (!this.#admit(hash, now)) return this.#close(ws, state, 4001);
+    state.stage = 'waiting';
+    state.knock = hash;
+    this.#setDue(state, this.#deadline(now, this.#limits.claimMs));
+    this.#save(ws, state);
+    this.#sendMessage(this.#control(), { t: 'open', leg: state.leg, knock: hash });
+  }
+
+  // Section 4: the sharer's half of one consumer, before it is paired.
+  async #fromHost(ws, state, message) {
+    const parsed = this.#relayMessage(ws, state, message);
+    if (!parsed) return;
+    const token = readAuth(parsed);
+    if (!token) return this.#close(ws, state, 1002);
+    if (!(await this.#tokenOpensRoom(token, state.room))) return this.#close(ws, state, 4401);
+    let consumer = null;
+    for (const other of this.ctx.getWebSockets(`leg:${state.leg}`)) {
+      const its = this.#state(other);
+      if (its.role === 'consumer' && its.stage === 'waiting') consumer = other;
+    }
+    if (!consumer) return this.#close(ws, state, 4404);
+    const its = this.#state(consumer);
+    this.#setDue(its, undefined);
+    its.stage = 'paired';
+    this.#save(consumer, its);
+    this.#setDue(state, undefined);
+    state.stage = 'paired';
+    this.#save(ws, state);
+    this.#memory.peers.set(ws, consumer);
+    this.#memory.peers.set(consumer, ws);
+    this.#sendMessage(consumer, { t: 'paired' });
+    this.#sendMessage(ws, { t: 'paired' });
+  }
+
+  // Section 5: passes one message of a paired connection to the other side.
+  #forward(ws, state, message) {
+    const limit = this.#limits.forwardedMessageBytes;
+    const fits = typeof message === 'string' ? fitsUtf8(message, limit) : message.byteLength <= limit;
+    if (!fits) return this.#close(ws, state, 1009);
+    const peer = this.#peer(ws, state);
+    if (peer) this.#send(peer, message);
+    return undefined;
+  }
+
+  // Logs the connection counts of the room after a connection with `state`
+  // came or went. A line holds the first 8 characters of the room and counts.
+  #log(state) {
+    let control = 0;
+    let consumers = 0;
+    let pending = 0;
+    let paired = 0;
+    let waiting = 0;
+    for (const ws of this.ctx.getWebSockets()) {
+      const { role, stage } = this.#state(ws);
+      if (stage === 'ended') continue;
+      if (role === 'control' && stage === 'ready') control += 1;
+      if (role !== 'consumer') continue;
+      consumers += 1;
+      if (stage === 'new') pending += 1;
+      else if (stage === 'paired') paired += 1;
+      else waiting += 1;
+    }
+    console.log(
+      `room ${String(state.room ?? "").slice(0, 8)}: control ${control}, consumers ${consumers} ` +
+        `(${pending} before first message), legs ${paired} paired ${waiting} waiting`,
+    );
+  }
+}
