@@ -7,16 +7,19 @@ import { stripComments, varsFromProfile } from '../local.mjs';
 import { fitsUtf8 } from '../src/encoding.mjs';
 import { ATTACHMENT_BYTES, controlAttachmentBytes, limitsFrom, settingName } from '../src/limits.mjs';
 
+// The defaults of the Worker: those of PROTOCOL.md section 7, as the
+// development relay has them, and the Worker's own limit.
+const DEFAULTS = { ...DEFAULT_LIMITS, backlogBytes: 32 * 1024 * 1024 };
+
 test('limits default to PROTOCOL.md section 7, as in the development relay', () => {
-  assert.deepEqual(limitsFrom({}), DEFAULT_LIMITS);
-  assert.deepEqual(Object.keys(limitsFrom({})).sort(), Object.keys(DEFAULT_LIMITS).sort());
+  assert.deepEqual(limitsFrom({}), DEFAULTS);
 });
 
 test('a limit is set by its environment variable, as a number or as decimal text', () => {
-  assert.deepEqual(limitsFrom({ CLAIM_MS: 20 }), { ...DEFAULT_LIMITS, claimMs: 20 });
-  assert.deepEqual(limitsFrom({ CLAIM_MS: '20', LEGS_PER_ROOM: '5' }), { ...DEFAULT_LIMITS, claimMs: 20, legsPerRoom: 5 });
-  assert.deepEqual(limitsFrom({ CLAIM_MS: '', UNRELATED: 'x' }), DEFAULT_LIMITS);
-  for (const limit of Object.keys(DEFAULT_LIMITS)) {
+  assert.deepEqual(limitsFrom({ CLAIM_MS: 20 }), { ...DEFAULTS, claimMs: 20 });
+  assert.deepEqual(limitsFrom({ CLAIM_MS: '20', LEGS_PER_ROOM: '5' }), { ...DEFAULTS, claimMs: 20, legsPerRoom: 5 });
+  assert.deepEqual(limitsFrom({ CLAIM_MS: '', UNRELATED: 'x' }), DEFAULTS);
+  for (const limit of Object.keys(DEFAULTS)) {
     assert.equal(limitsFrom({ [settingName(limit)]: 7 })[limit], 7, limit);
   }
 });
@@ -43,7 +46,7 @@ test('knock values and admissions that would not fit an attachment are refused',
 });
 
 test('the limits of a profile become the variables that set them', () => {
-  assert.deepEqual(limitsFrom(varsFromProfile({ claimMs: 2000, knocksPerRoom: 8 })), { ...DEFAULT_LIMITS, claimMs: 2000, knocksPerRoom: 8 });
+  assert.deepEqual(limitsFrom(varsFromProfile({ claimMs: 2000, knocksPerRoom: 8 })), { ...DEFAULTS, claimMs: 2000, knocksPerRoom: 8 });
 });
 
 test('fitsUtf8 measures a text message in bytes', () => {

@@ -34,7 +34,10 @@
     "FIRST_MESSAGE_MS": 5000,
     "CLAIM_MS": 10000,
     "FORWARDED_MESSAGE_BYTES": 33554432,
-    "RELAY_MESSAGE_BYTES": 16384
+    "RELAY_MESSAGE_BYTES": 16384,
+    // Not in PROTOCOL.md: how much may wait to be sent to one side of a pair
+    // before a further message for it ends the pair.
+    "BACKLOG_BYTES": 33554432
   },
 
   // Keeps the lines the relay writes itself. Invocation logs are off because

@@ -67,7 +67,11 @@ export async function startWorker({ vars = {}, port = 0, forgetful = false, log 
         log(line);
       });
     }
-    const exited = new Promise((resolve) => runtime.once('exit', resolve));
+    // A runtime that could not be started reports an error and no exit.
+    const exited = new Promise((resolve) => {
+      runtime.once('exit', resolve);
+      runtime.once('error', resolve);
+    });
     const stop = async () => {
       // Nothing the runtime holds is kept, so it is not given time to wind
       // down its connections.

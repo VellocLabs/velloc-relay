@@ -1,6 +1,6 @@
-// The limits of PROTOCOL.md section 7 as settings of the Worker: one
-// environment variable each, with the defaults of that section. Times are in
-// milliseconds and sizes in bytes.
+// The settings of the Worker: one environment variable each. They are the
+// limits of PROTOCOL.md section 7 with the defaults of that section, and one
+// limit of the Worker's own. Times are in milliseconds and sizes in bytes.
 
 // name of the limit -> [environment variable, default]
 const SETTINGS = Object.freeze({
@@ -14,6 +14,9 @@ const SETTINGS = Object.freeze({
   claimMs: ['CLAIM_MS', 10_000],
   forwardedMessageBytes: ['FORWARDED_MESSAGE_BYTES', 32 * 1024 * 1024],
   relayMessageBytes: ['RELAY_MESSAGE_BYTES', 16 * 1024],
+  // Not in PROTOCOL.md: how much may wait to be sent to one side of a pair
+  // before a further message for it ends the pair.
+  backlogBytes: ['BACKLOG_BYTES', 32 * 1024 * 1024],
 });
 
 // The largest WebSocket message the platform delivers to a Durable Object.
