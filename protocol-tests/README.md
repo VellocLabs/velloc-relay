@@ -15,7 +15,8 @@ that
 3. runs `node protocol-tests/run.mjs` and passes on its exit code.
 
 The launcher of the development relay is `dev-relay/run-cases.mjs`; `npm test`
-at the root starts with it. Arguments of `run.mjs` go to `node --test`, for example
+at the root starts with it. The launcher of the Worker is
+`worker/run-cases.mjs`; `npm test` in `worker/` starts with it. Arguments of `run.mjs` go to `node --test`, for example
 `--test-name-pattern="4.3"`.
 
 The cases use the `ws` package for their clients and the test runner built
@@ -56,6 +57,13 @@ on `admissionsPerKnock > legsPerKnock`, and on `firstMessageMs < claimMs`.
   closed before the limit and is closed after that event.
 - The cases assume a relay handles a message sent on an open connection
   before the first message of a connection that is opened afterwards.
+- A relay may clear what it holds in memory about a room between events.
+  The cases in `cases/idle.test.mjs` leave a room without events, heartbeats
+  aside, for 12 seconds and check that the room is as it was.
+- A relay may leave it to the client to end the TCP connection after the
+  closing handshake. The scripted clients wait a quarter of a second for the
+  relay and then end it themselves; the close they report is the one the
+  relay sent.
 
 ## What the cases cannot show
 
@@ -68,7 +76,10 @@ inside of a relay and have no case:
 - that a refusal takes the same time whatever its cause (its close code and
   reason are checked);
 - that a relay whose memory is cleared between events still enforces the
-  deadlines;
+  deadlines and the count of admissions: the time limits of the profile are
+  shorter than the time a room is left idle. The launcher of the Worker shows
+  it another way, by running every case with rooms that forget what they hold
+  in memory before each event;
 - what a client does: not reconnecting after `4409`, not sending `ping` or
   `pong` as data, closing the legs of a removed knock value, and the
   "a client should" column of section 8;

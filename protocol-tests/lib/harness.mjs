@@ -16,6 +16,16 @@ export const WAIT = 5000;
 export const QUIET = 300;
 // How far past a time limit a case waits before it causes a room event.
 export const PAST = 250;
+// How long a client waits for the relay to end the TCP connection after the
+// closing handshake before it ends the connection itself. The close it
+// reports is the one the relay sent either way. Not longer than PAST, so that
+// a relay which leaves the TCP connection to the client is seen to close on
+// time.
+export const CLOSE_WAIT = 250;
+
+// How long a case leaves a room without events so that a relay which clears
+// what it holds in memory about an idle room has done so.
+export const IDLE = 12_000;
 
 export function relayUrl() {
   const url = process.env.RELAY_URL;
@@ -115,7 +125,7 @@ export class Client {
     // than the start of any deadline the relay sets on accepting it.
     this.openedAt = null;
     this.closed = null;
-    this.ws = new WebSocket(relayUrl() + path, { perMessageDeflate: false });
+    this.ws = new WebSocket(relayUrl() + path, { perMessageDeflate: false, closeTimeout: CLOSE_WAIT });
     this.opened = new Promise((resolve, reject) => {
       this.ws.once('open', () => {
         this.openedAt = performance.now();
