@@ -1,0 +1,51 @@
+// The page: docs/invite-link.md section 4. The code of the invite is in the
+// address the page was loaded with and, from here on, only in memory.
+
+import { copyText } from './copy.js';
+import { readInvite } from './invite.js';
+import { openInVelloc } from './open.js';
+import { isPhone } from './phone.js';
+import * as view from './view.js';
+
+const link = location.href;
+const fragment = location.hash;
+
+if (fragment) {
+  const address = new URL(link);
+  address.hash = '';
+  history.replaceState(null, '', address);
+}
+
+// A link pasted into the address bar of this tab changes only the fragment,
+// which does not load the page.
+addEventListener('hashchange', () => location.reload());
+
+const page = document.getElementById('page');
+const copy = () => copyText(link);
+
+if (!fragment) {
+  page.replaceChildren(...view.noCode());
+} else {
+  show(await readInvite(fragment, Math.floor(Date.now() / 1000)));
+}
+
+function show(invite) {
+  if (invite.result === 'newerVersion') {
+    page.replaceChildren(...view.newerVersion({ copy }));
+  } else if (invite.result !== 'ok') {
+    page.replaceChildren(...view.unreadable());
+  } else if (invite.expired) {
+    page.replaceChildren(...view.expired(invite.fields.s, { copy }));
+  } else if (isPhone()) {
+    page.replaceChildren(...view.phone(invite.fields.s, { copy }));
+  } else {
+    const open = () => openInVelloc(invite.code);
+    page.replaceChildren(...view.normal(invite.fields.s, { copy, open }));
+    afterNextPaint(open);
+  }
+}
+
+/** Runs once the current content is on screen; waits while the tab is hidden. */
+function afterNextPaint(run) {
+  requestAnimationFrame(() => requestAnimationFrame(run));
+}

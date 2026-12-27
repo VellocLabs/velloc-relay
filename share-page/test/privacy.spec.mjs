@@ -1,0 +1,83 @@
+// What leaves the page and what stays behind.
+
+import { readFile } from 'node:fs/promises';
+import { expect, inviteWith, settle, test } from './fixtures.mjs';
+
+const OWN_FILES = ['/copy.js', '/icon.svg', '/invite.js', '/main.js', '/open.js', '/phone.js', '/s', '/strings.js', '/style.css', '/view.js'];
+
+test('the page requests its own files, stores nothing and registers nothing', async ({ page, load, context, baseURL }) => {
+  const requests = [];
+  context.on('request', (request) => requests.push(request));
+  const fragment = inviteWith({ m: ['<img src=https://example.com/x.png>'], mc: 1 });
+  await load(fragment);
+  await settle(page);
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await expect(page.getByRole('status')).not.toBeEmpty();
+  await page.getByRole('button', { name: 'Open in Velloc' }).click();
+  await settle(page);
+
+  const code = fragment.slice('vshare1.'.length);
+  for (const request of requests) {
+    const url = new URL(request.url());
+    expect(url.origin).toBe(baseURL);
+    expect(OWN_FILES).toContain(url.pathname);
+    expect(url.search).toBe('');
+    expect(request.method()).toBe('GET');
+    expect(JSON.stringify(await request.allHeaders())).not.toContain(code.slice(0, 20));
+  }
+  const paths = requests.map((request) => new URL(request.url()).pathname);
+  expect(new Set(paths).size).toBe(paths.length);
+
+  expect(await context.cookies()).toEqual([]);
+  expect(
+    await page.evaluate(async () => ({
+      cookie: document.cookie,
+      local: localStorage.length,
+      session: sessionStorage.length,
+      databases: await indexedDB.databases(),
+      caches: await caches.keys(),
+      workers: (await navigator.serviceWorker.getRegistrations()).length,
+    })),
+  ).toEqual({ cookie: '', local: 0, session: 0, databases: [], caches: [], workers: 0 });
+});
+
+const HEADERS = {
+  'content-security-policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'cache-control': 'no-store',
+};
+
+test('every response has the headers', async ({ request }) => {
+  for (const path of [...OWN_FILES, '/', '/s?x=1', '/index.html', '/nothing-here', '/no/such/file.js']) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    expect(response.headers(), path).toMatchObject(HEADERS);
+  }
+});
+
+test('the policy keeps inline script and other origins out', async ({ page, load, errors }) => {
+  await load(inviteWith());
+  const blocked = await page.evaluate(async () => {
+    const blocked = [];
+    document.addEventListener('securitypolicyviolation', (event) => blocked.push(event.effectiveDirective));
+    const script = document.createElement('script');
+    script.textContent = 'window.ran = 1';
+    const image = document.createElement('img');
+    image.src = 'https://example.com/x.png';
+    document.body.append(script, image);
+    await fetch('/s').catch(() => {});
+    await new Promise((done) => setTimeout(done, 200));
+    return { blocked: blocked.sort(), ran: window.ran };
+  });
+  expect(blocked).toEqual({ blocked: ['connect-src', 'img-src', 'script-src-elem'], ran: undefined });
+  errors.length = 0; // The browser reports each of these as an error.
+});
+
+test('the HTML holds no inline script, style or address of another origin', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  expect(html).not.toMatch(/<script(?![^>]*\ssrc=)/);
+  expect(html).not.toMatch(/<style|\sstyle=|\son\w+=/);
+  expect(html).not.toMatch(/(src|href)="(?!\/[^/])/);
+});
