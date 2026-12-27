@@ -15,7 +15,7 @@ that
 3. runs `node protocol-tests/run.mjs` and passes on its exit code.
 
 The launcher of the development relay is `dev-relay/run-cases.mjs`; `npm test`
-at the root runs it. Arguments of `run.mjs` go to `node --test`, for example
+at the root starts with it. Arguments of `run.mjs` go to `node --test`, for example
 `--test-name-pattern="4.3"`.
 
 The cases use the `ws` package for their clients and the test runner built

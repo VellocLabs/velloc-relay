@@ -15,6 +15,10 @@ const NOT_FOUND = 'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: cl
 const HIGH_WATER = 1024 * 1024;
 const LOW_WATER = 256 * 1024;
 
+// Heartbeat answers that may wait to be written on one connection. Further
+// heartbeats go unanswered until the client reads.
+const MAX_UNSENT_PONGS = 32;
+
 // Calls `fn` once, no earlier than `ms` milliseconds from now. Returns a
 // function that cancels the call.
 function atDeadline(ms, fn) {
@@ -39,12 +43,20 @@ function passedOnCode(code) {
 //   port    TCP port; 0 picks a free one.
 //   host    address to listen on.
 //   limits  overrides for the limits of PROTOCOL.md section 7 (see limits.mjs).
+//   stallMs how long a side of a pair may take nothing of what is forwarded
+//           to it before the relay drops it.
 //   log     called with one line of text per event. A line holds at most the
 //           first 8 characters of a room, connection counts and byte counts.
 //
 // Resolves to { port, url, close }: the port in use, the WebSocket address of
 // the relay, and a function that drops every connection and stops listening.
-export async function createRelay({ port = 0, host = '127.0.0.1', limits: given, log = () => {} } = {}) {
+export async function createRelay({
+  port = 0,
+  host = '127.0.0.1',
+  limits: given,
+  stallMs = 30_000,
+  log = () => {},
+} = {}) {
   const limits = resolveLimits(given);
 
   // room (64 hexadecimal characters) -> room state
@@ -104,6 +116,7 @@ export async function createRelay({ port = 0, host = '127.0.0.1', limits: given,
     if (conn.ended) return;
     conn.ended = true;
     conn.cancelDeadline();
+    conn.cancelStallCheck();
     const { room } = conn;
     room.pending.delete(conn);
     if (room.control === conn) {
@@ -171,9 +184,11 @@ export async function createRelay({ port = 0, host = '127.0.0.1', limits: given,
     }
   }
 
-  // Section 3, step 3. Records the admission if every check passes.
+  // Section 3, step 3. Records the admission if every check passes. A control
+  // connection that has begun to close no longer counts as the sharer.
   function admit(room, hash) {
-    if (!room.control || !room.knocks || !room.knocks.has(hash)) return false;
+    if (!room.control || room.control.ws.readyState !== WebSocket.OPEN) return false;
+    if (!room.knocks || !room.knocks.has(hash)) return false;
     if (room.legs.size >= limits.legsPerRoom) return false;
     let legsForHash = 0;
     for (const leg of room.legs.values()) if (leg.hash === hash) legsForHash += 1;
@@ -238,14 +253,44 @@ export async function createRelay({ port = 0, host = '127.0.0.1', limits: given,
   }
 
   // Section 5: passes one message of a paired connection to the other side.
+  // While the other side is slow to take what is sent, the source is paused,
+  // which also holds back its heartbeats and its close.
   function forward(from, data, isBinary) {
+    if (data.length > limits.forwardedMessageBytes) return closeByRelay(from, 1009);
     const to = from.peer;
     if (from.role === 'consumer') from.leg.bytesToSharer += data.length;
     else from.leg.bytesToConsumer += data.length;
+    // Messages read before the pause took effect add to what waits.
+    if (from.stall) from.stall.waiting += data.length;
     to.ws.send(data, { binary: isBinary }, () => {
-      if (from.ws.isPaused && to.ws.bufferedAmount <= LOW_WATER) from.ws.resume();
+      if (from.ws.isPaused && !from.ended && to.ws.bufferedAmount <= LOW_WATER) {
+        from.cancelStallCheck();
+        from.ws.resume();
+      }
     });
-    if (to.ws.bufferedAmount > HIGH_WATER) from.ws.pause();
+    if (!from.ws.isPaused && to.ws.bufferedAmount > HIGH_WATER) {
+      from.ws.pause();
+      watchForStall(from, to);
+    }
+  }
+
+  // Drops `to` if a whole period of `stallMs` passes in which it takes
+  // nothing of what waits for it. Its end closes `from` as for any pair.
+  function watchForStall(from, to) {
+    const stall = { waiting: to.ws.bufferedAmount };
+    let cancel;
+    const check = () => {
+      const now = to.ws.bufferedAmount;
+      if (now >= stall.waiting) return to.ws.terminate();
+      stall.waiting = now;
+      cancel = atDeadline(stallMs, check);
+    };
+    cancel = atDeadline(stallMs, check);
+    from.stall = stall;
+    from.cancelStallCheck = () => {
+      cancel();
+      from.stall = null;
+    };
   }
 
   const handlers = { control: onControlMessage, consumer: onConsumerMessage, leg: onLegMessage };
@@ -261,6 +306,12 @@ export async function createRelay({ port = 0, host = '127.0.0.1', limits: given,
       ended: false,
       // Cancels the deadline for the first message, once one is set.
       cancelDeadline: () => {},
+      // Cancels the check on a peer this connection is paused for.
+      cancelStallCheck: () => {},
+      // While that check runs: the bytes that waited for the peer at its
+      // last look.
+      stall: null,
+      unsentPongs: 0,
       leg: null,
       peer: null,
     };
@@ -270,7 +321,12 @@ export async function createRelay({ port = 0, host = '127.0.0.1', limits: given,
       if (conn.ended) return;
       // Section 6: the heartbeat is answered here and goes no further.
       if (!isBinary && data.length === 4 && data.toString('latin1') === 'ping') {
-        ws.send('pong');
+        if (conn.unsentPongs < MAX_UNSENT_PONGS) {
+          conn.unsentPongs += 1;
+          ws.send('pong', () => {
+            conn.unsentPongs -= 1;
+          });
+        }
         return;
       }
       handlers[role](conn, data, isBinary);
@@ -299,31 +355,42 @@ export async function createRelay({ port = 0, host = '127.0.0.1', limits: given,
   }
 
   // A control connection only ever carries relay messages; consumers and legs
-  // also carry forwarded ones.
+  // also carry forwarded ones, so before pairing they can make the relay read
+  // a message of up to the larger limit before it is refused.
   const controlSockets = new WebSocketServer({ noServer: true, maxPayload: limits.relayMessageBytes });
   const forwardingSockets = new WebSocketServer({
     noServer: true,
     maxPayload: Math.max(limits.forwardedMessageBytes, limits.relayMessageBytes),
   });
 
+  // Answers a request on a raw socket 404 with an empty body and closes it.
+  function refuse(socket) {
+    socket.on('error', () => {});
+    socket.once('finish', () => socket.destroy());
+    socket.end(NOT_FOUND);
+  }
+
   const server = createServer((request, response) => {
     response.writeHead(404, { 'Content-Length': '0' });
     response.end();
   });
 
+  server.on('connect', (request, socket) => refuse(socket));
+
   server.on('upgrade', (request, socket, head) => {
     const isWebSocket = request.method === 'GET' && request.headers.upgrade?.toLowerCase() === 'websocket';
     const route = isWebSocket ? ROUTE.exec(request.url) : null;
-    if (!route) {
-      socket.on('error', () => {});
-      socket.end(NOT_FOUND);
-      return;
-    }
+    if (!route) return refuse(socket);
     const [, roomId, control, legId, consumer] = route;
     const role = control ? 'control' : consumer ? 'consumer' : 'leg';
     const sockets = control ? controlSockets : forwardingSockets;
     sockets.handleUpgrade(request, socket, head, (ws) => accept(ws, roomId, role, legId));
   });
+
+  // An upgrade request to a route that is not a valid WebSocket handshake.
+  for (const sockets of [controlSockets, forwardingSockets]) {
+    sockets.on('wsClientError', (error, socket) => refuse(socket));
+  }
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -340,6 +407,7 @@ export async function createRelay({ port = 0, host = '127.0.0.1', limits: given,
     for (const room of rooms.values()) {
       for (const conn of room.connections) {
         conn.cancelDeadline();
+        conn.cancelStallCheck();
         if (conn.leg) conn.leg.cancelDeadline();
         conn.ended = true;
         conn.ws.terminate();

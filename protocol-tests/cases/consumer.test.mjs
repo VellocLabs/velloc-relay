@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { newKnock, newRoom, paths, profile, scene } from '../lib/harness.mjs';
+import { PAST, newKnock, newRoom, paths, profile, scene, sleep } from '../lib/harness.mjs';
 
 // Admits consumers until `count` legs wait in the room, spread over as few
 // knock values as the per-knock limit allows. Returns what was admitted.
@@ -89,8 +89,8 @@ describe('3 consumer connection', { concurrency: true }, () => {
     const control = await s.control(room, [knock, other]);
     let lastAdmission;
     for (let i = 0; i < profile.admissionsPerKnock; i += 1) {
-      lastAdmission = performance.now();
-      const { consumer, legId } = await s.admit(control, room, knock, `consumer ${i + 1}`);
+      const { consumer, legId, admittedAt } = await s.admit(control, room, knock, `consumer ${i + 1}`);
+      lastAdmission = admittedAt;
       consumer.close(1000);
       await control.expectJson({ t: 'closed', leg: legId });
     }
@@ -103,8 +103,7 @@ describe('3 consumer connection', { concurrency: true }, () => {
 
     // Refusals are not admissions: once the window has passed since the
     // last admission the value is admitted again.
-    const wait = lastAdmission + profile.admissionWindowMs + 250 - performance.now();
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, wait)));
+    await sleep(lastAdmission + profile.admissionWindowMs + PAST - performance.now());
     await s.admit(control, room, knock);
   });
 

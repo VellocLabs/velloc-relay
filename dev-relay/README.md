@@ -32,8 +32,22 @@ console.log(relay.url); // ws://127.0.0.1:<port>
 await relay.close();
 ```
 
-`createRelay({ port, host, limits, log })` resolves to `{ port, url, close }`.
-The names and defaults of the limits are in [limits.mjs](limits.mjs).
+`createRelay({ port, host, limits, stallMs, log })` resolves to
+`{ port, url, close }`. The names and defaults of the limits are in
+[limits.mjs](limits.mjs).
+
+## Beyond the protocol
+
+- While one side of a pair is slow to take what is forwarded to it, the relay
+  stops reading from the other side, which also delays that side's heartbeats
+  and its close. A side that takes nothing for `stallMs` (30 seconds unless
+  set) is dropped, and the pair ends as when that side is cut off.
+- A client that sends heartbeats without reading the answers stops being
+  answered once 32 answers wait for it.
+- Before pairing, a consumer or leg connection is read with the size limit of
+  a forwarded message, so the relay can hold a message of up to that size
+  before it closes the connection `1009` for passing the size of a relay
+  message.
 
 ## Pairing two clients by hand
 
@@ -88,6 +102,7 @@ sent back through the relay.
 
 ## Tests
 
-`npm test` at the root runs [run-cases.mjs](run-cases.mjs): it starts this
+`npm test` at the root runs [run-cases.mjs](run-cases.mjs), which starts this
 relay with the limits of `protocol-tests/profile.json` on a free port and runs
-the protocol cases against it.
+the protocol cases against it, and then [relay.test.mjs](relay.test.mjs), the
+tests of what is particular to this relay.
