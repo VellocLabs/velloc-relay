@@ -94,9 +94,8 @@ describe('7 time limits', { concurrency: true }, () => {
   test('3.4: a leg that is not claimed in time closes the consumer 4002 and is over', async (t) => {
     const s = scene(t);
     const { room, knock, control } = await s.room();
-    const knocked = performance.now();
-    const { consumer, legId } = await s.admit(control, room, knock);
-    await s.expectTimeout(room, consumer, 4002, claimMs, knocked);
+    const { consumer, legId, admittedAt } = await s.admit(control, room, knock);
+    await s.expectTimeout(room, consumer, 4002, claimMs, admittedAt);
     await control.expectJson({ t: 'closed', leg: legId });
 
     const leg = await s.claim(room, legId);
@@ -124,11 +123,10 @@ describe('7 time limits', { concurrency: true }, () => {
   test('3.4: the time to claim is not extended by a leg connection that has not authenticated', async (t) => {
     const s = scene(t);
     const { room, knock, control } = await s.room();
-    const knocked = performance.now();
-    const { consumer, legId } = await s.admit(control, room, knock);
+    const { consumer, legId, admittedAt } = await s.admit(control, room, knock);
     await sleep(claimMs - firstMessageMs / 2);
     const leg = await s.connect(paths.leg(room, legId));
-    await s.expectTimeout(room, consumer, 4002, claimMs, knocked);
+    await s.expectTimeout(room, consumer, 4002, claimMs, admittedAt);
     await control.expectJson({ t: 'closed', leg: legId });
     await leg.sendJson({ t: 'auth', token: room.token });
     await leg.expectClose(4404);
@@ -137,11 +135,10 @@ describe('7 time limits', { concurrency: true }, () => {
   test('2: closed is not sent again when the deadline of a leg whose consumer left passes', async (t) => {
     const s = scene(t);
     const { room, knock, control } = await s.room();
-    const knocked = performance.now();
-    const { consumer, legId } = await s.admit(control, room, knock);
+    const { consumer, legId, admittedAt } = await s.admit(control, room, knock);
     consumer.close(1000);
     await control.expectJson({ t: 'closed', leg: legId });
-    await sleep(knocked + claimMs + PAST - performance.now());
+    await sleep(admittedAt + claimMs + PAST - performance.now());
     await s.roomEvent(room);
     await control.expectNothing();
   });
@@ -149,11 +146,10 @@ describe('7 time limits', { concurrency: true }, () => {
   test('3.3: a leg that was not claimed in time no longer counts toward the limits', async (t) => {
     const s = scene(t);
     const { room, knock, control } = await s.room();
-    const knocked = performance.now();
     const waiting = [];
     for (let i = 0; i < profile.legsPerKnock; i += 1) waiting.push(await s.admit(control, room, knock, `consumer ${i + 1}`));
     await s.refuse(room, knock);
-    await sleep(knocked + claimMs + PAST - performance.now());
+    await sleep(waiting.at(-1).admittedAt + claimMs + PAST - performance.now());
     await s.roomEvent(room);
     for (const { consumer } of waiting) await consumer.expectClose(4002);
     const closed = [];

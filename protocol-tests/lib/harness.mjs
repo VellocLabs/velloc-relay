@@ -59,7 +59,7 @@ export function request(path, { method = 'GET', upgrade = true } = {}) {
   });
 }
 
-export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
 export function base64url(bytes) {
   return Buffer.from(bytes).toString('base64url');
@@ -111,10 +111,16 @@ export class Client {
     // Taken before the connection starts, so that it is earlier than any
     // deadline the relay sets for this connection.
     this.startedAt = performance.now();
+    // Set once the relay has accepted the connection, so that it is later
+    // than the start of any deadline the relay sets on accepting it.
+    this.openedAt = null;
     this.closed = null;
     this.ws = new WebSocket(relayUrl() + path, { perMessageDeflate: false });
     this.opened = new Promise((resolve, reject) => {
-      this.ws.once('open', resolve);
+      this.ws.once('open', () => {
+        this.openedAt = performance.now();
+        resolve();
+      });
       this.ws.once('error', reject);
       this.ws.once('unexpected-response', (request, response) => {
         response.resume();
@@ -274,7 +280,8 @@ export function scene(t) {
       return consumer;
     },
 
-    // A consumer the relay admits: returns it with the leg id from `open`.
+    // A consumer the relay admits: returns it with the leg id from `open` and
+    // a time by which the relay had admitted it.
     async admit(control, room, knock, name = 'consumer') {
       const consumer = await self.knock(room, knock, name);
       const open = await control.json();
@@ -282,7 +289,7 @@ export function scene(t) {
       assert.equal(open.t, 'open');
       assert.match(open.leg, /^[0-9a-f]{32}$/, 'leg id in open');
       assert.equal(open.knock, knock.hash, 'hash of the knock value in open');
-      return { consumer, legId: open.leg };
+      return { consumer, legId: open.leg, admittedAt: performance.now() };
     },
 
     // A consumer the relay refuses: returns its close event.
@@ -323,13 +330,15 @@ export function scene(t) {
     },
 
     // Asserts that the relay closes `client` with `code` because a time limit
-    // of `limitMs`, counted from `since`, ran out: not before the limit, and
-    // at the latest on the room's next event after it.
-    async expectTimeout(room, client, code, limitMs, since = client.startedAt) {
-      await sleep(Math.max(0, since + limitMs + PAST - performance.now()));
+    // of `limitMs` ran out: not before the limit, and at the latest on the
+    // room's next event after it. `armedAt` is a time by which the relay had
+    // started to count; the lower bound is taken from before the connection
+    // existed, so neither depends on how fast the relay is reached.
+    async expectTimeout(room, client, code, limitMs, armedAt = client.openedAt) {
+      await sleep(armedAt + limitMs + PAST - performance.now());
       await self.roomEvent(room);
       const closed = await client.expectClose(code);
-      const after = closed.at - since;
+      const after = closed.at - client.startedAt;
       assert.ok(after >= limitMs, `${client.name}: closed after ${after.toFixed(0)} ms, before the limit of ${limitMs} ms`);
       return closed;
     },

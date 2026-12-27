@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node dev-relay/run-cases.mjs",
+    "test": "node dev-relay/run-cases.mjs && node --test dev-relay/relay.test.mjs",
     "relay": "node dev-relay/main.mjs"
   },
   "dependencies": {
