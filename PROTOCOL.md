@@ -67,7 +67,8 @@ first message of a connection.
    received, consumers are answered as if no sharer were there.
 
 A new authenticated control connection replaces the previous one for the room
-(the old one is closed `1001`). It starts with an empty list of knock values,
+(the old one is closed `4409` and does not reconnect by itself: two copies of
+one sharer would otherwise replace each other for ever). It starts with an empty list of knock values,
 also when it replaces one. Legs already paired are not affected. A leg that is
 waiting to be claimed stays claimable; the new control connection gets no
 `open` for it.
@@ -90,9 +91,11 @@ The relay sends on the control connection:
 {"t":"closed","leg":"<legId>"}                   that leg is over
 ```
 
-`closed` is sent exactly once for every `open`: when a paired leg ends, when
-the sharer does not claim the leg in time, and when the consumer leaves before
-the claim. If no control connection exists at that moment it is not sent.
+`closed` is sent at most once for a leg: when a paired leg ends, when the
+sharer does not claim the leg in time, and when the consumer leaves before the
+claim. If no control connection exists at that moment it is not sent. A
+control connection that replaced another may get `closed` for a leg whose
+`open` it never saw.
 
 When the control connection closes, the relay keeps paired legs running and
 admits no new consumer until a control connection has authenticated and sent
@@ -108,7 +111,8 @@ admits no new consumer until a control connection has authenticated and sent
    - the hash is in the room's list;
    - fewer than 2 legs exist for this hash;
    - the room has fewer than 12 legs;
-   - this hash has not been admitted more than 10 times in the last minute.
+   - this hash has been admitted fewer than 10 times in the last minute. The
+     count may start again when the control connection is replaced.
 
    Legs waiting to be claimed count. If any check fails the relay closes with
    `4001`. A consumer is not told which one: an outsider must not learn
@@ -144,6 +148,9 @@ closing side's code if it is `1000` or in `4410` to `4499`, and `1000`
 otherwise. Codes `4000` to `4409` are only ever originated by the relay, so a
 client cannot make its peer believe the relay refused something.
 
+When the relay itself closes one side of a pair (a message too large, a
+protocol error), the other side is closed `1000`.
+
 ## 6. Heartbeat
 
 One text message is reserved on every connection, at any time:
@@ -171,15 +178,16 @@ An implementation enforces these and makes each one a setting.
 | Legs per knock value, paired or waiting | 2 |
 | Admissions per knock value | 10 per minute |
 | Knock values per room | 64 |
-| Connections that have not sent their first message, per room | 16 |
+| Consumer connections that have not sent their first message, per room | 16 |
 | Time to send the first message | 5 s |
 | Time for the sharer to claim a leg | 10 s |
 | Size of one forwarded message | 32 MiB |
 | Size of one relay message | 16 KiB |
 
 - A message over a size limit closes the connection it arrived on with `1009`.
-- A connection over the "not yet sent a first message" limit is closed `4001`
-  at once.
+- A consumer connection over the "not yet sent a first message" limit is
+  closed `4001` at once. Control and leg connections are not counted in it, so
+  idle consumers cannot keep the sharer out.
 - A time limit is a lower bound. The relay closes no earlier than the limit,
   and no later than the next event for the room after it. Each waiting
   connection carries its own deadline, so a relay whose memory is cleared
@@ -198,6 +206,7 @@ An implementation enforces these and makes each one a setting.
 | `4002` | relay | the sharer did not claim the leg in time | retry |
 | `4401` | relay | wrong or missing host token | not retry |
 | `4404` | relay | unknown leg | not retry |
+| `4409` | relay | replaced by a newer control connection | not retry by itself |
 | `4410` to `4499` | the other client | set by the clients' channel, passed on unchanged | see the channel |
 
 A close code arrives over a path neither client trusts. A client uses it to
@@ -208,7 +217,7 @@ removed, and never to delete anything.
 
 Nothing about a room outlives its connections. In memory, per room and only
 while connections exist: the connections, their roles, their leg ids, their
-deadlines, and the list of knock value hashes. A relay that restarts forgets
+deadlines, the list of knock value hashes and the admission counts. A relay that restarts forgets
 every room; clients reconnect. A hosted relay may keep one wake-up time per
 room to enforce the time limits; it keeps no other room data.
 

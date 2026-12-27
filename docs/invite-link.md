@@ -56,6 +56,8 @@ invite works only on the relay its Velloc was built for.
 Reading a code:
 
 1. Find the prefix: the first match of `vshare([0-9]+)\.`, case-sensitive. The
+   version is 1 only when the digits are exactly `1`; `01`, `0` and `10` are
+   other versions. The
    code is the longest run of `A-Z a-z 0-9 - _` that follows it. Text before
    the prefix and after the run is ignored, so a whole chat message can be
    pasted.
@@ -82,7 +84,9 @@ Results, exactly one of:
 | `incomplete` | step 2 or 3 fails: missing final `0`, bad base64url, too short, check differs |
 | `invalid` | step 4 fails: not JSON, a field missing, mistyped, out of range, or unknown, or not in the exact form |
 
-A code longer than 4096 characters is `invalid` without being decoded.
+A run longer than 4096 characters, measured as found and before anything is
+dropped from its end, is `invalid` without being decoded. Reading takes the
+current time in Unix seconds.
 
 ## 3. The body
 

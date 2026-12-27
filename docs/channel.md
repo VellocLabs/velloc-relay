@@ -10,7 +10,10 @@ It uses only what WebCrypto provides: ECDH and ECDSA on P-256, SHA-256,
 HMAC-SHA-256, HKDF-SHA-256 and AES-256-GCM.
 
 Every message of this channel is a WebSocket **binary** message whose first
-byte is its type. Integers are big-endian. Public keys are uncompressed P-256
+byte is its type. The relay's own text messages never reach the channel: the
+code that dials the relay consumes `paired` before the channel starts, and the
+channel ignores the heartbeat's answer, the text `pong`, at any time. Every
+other text message is an error as stated below. Integers are big-endian. Public keys are uncompressed P-256
 points, 65 bytes. Signatures are ECDSA with SHA-256 in the fixed-length form
 `r || s`, 64 bytes.
 
@@ -159,7 +162,9 @@ sends none before it has verified ClientFinish.
 - Sends are queued and processed one at a time. Bytes that are queued count
   toward the amount the channel reports as buffered.
 - Closing waits for records already queued to be sent, sends a final record,
-  then closes the connection underneath with the caller's code.
+  then closes the connection underneath with the caller's code. The relay
+  passes on only `1000` and `4410` to `4499`; any other code reaches the other
+  client as `1000`.
 - After any close no further record is sent or delivered.
 
 ## 6. Close codes
