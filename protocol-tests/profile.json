@@ -1,0 +1,12 @@
+{
+  "legsPerRoom": 5,
+  "legsPerKnock": 2,
+  "admissionsPerKnock": 4,
+  "admissionWindowMs": 4000,
+  "knocksPerRoom": 8,
+  "pendingConsumersPerRoom": 3,
+  "firstMessageMs": 1500,
+  "claimMs": 2000,
+  "forwardedMessageBytes": 262144,
+  "relayMessageBytes": 4096
+}
