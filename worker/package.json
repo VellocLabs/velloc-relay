@@ -1,0 +1,19 @@
+{
+  "name": "velloc-relay-worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The relay for model sharing in Velloc as a Cloudflare Worker with one Durable Object per room.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node run-cases.mjs && node --test test/*.test.mjs",
+    "start": "node start.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1",
+    "workerd": "1.20261223.1"
+  }
+}
