@@ -1,10 +1,11 @@
 import { codeFor } from './codes.mjs';
 import { expect, inSeconds, inviteWith, settle, test } from './fixtures.mjs';
 
-const GET_VELLOC = 'https://github.com/VellocLabs/velloc-bootstrap/releases';
 const OPEN = 'Open in Velloc';
 const COPY = 'Copy link';
-const LINK = 'Get Velloc (opens in a new tab)';
+const NO_VELLOC = "Don't have Velloc yet?";
+const INSTALLER = 'Download Velloc for Windows';
+const DOWNLOADS = 'Other versions and systems (opens in a new tab)';
 const UNCHECKED = 'This is what the invite says about itself. It has not been checked.';
 const HINT = 'In Velloc, paste it where you are asked for an invite link.';
 
@@ -34,12 +35,19 @@ test('normal: shows the invite and every way to use it', async ({ page, load }) 
     '3 people can use this invite',
     OPEN,
     'Nothing happens? Copy the link and open it in a regular browser.',
-    `This needs the beta version of Velloc. ${LINK}`,
+    NO_VELLOC,
+    INSTALLER,
+    DOWNLOADS,
     COPY,
     HINT,
   ]);
-  expect(await controls(page)).toEqual([OPEN, LINK, COPY]);
-  await expect(page.getByRole('link', { name: LINK })).toHaveAttribute('href', GET_VELLOC);
+  expect(await controls(page)).toEqual([OPEN, INSTALLER, DOWNLOADS, COPY]);
+  const installer = page.getByRole('link', { name: INSTALLER });
+  await expect(installer).toHaveAttribute('href', 'https://velloc.app/client-download/VellocSetup.exe');
+  await expect(installer).not.toHaveAttribute('target');
+  const downloads = page.getByRole('link', { name: DOWNLOADS });
+  await expect(downloads).toHaveAttribute('href', 'https://velloc.app/download/');
+  await expect(downloads).toHaveAttribute('target', '_blank');
   await expect(page).toHaveTitle('Velloc invite');
 });
 
@@ -49,7 +57,7 @@ test('normal: the smallest invite', async ({ page, load }) => {
   expect(shown).toContain('0 models');
   expect(shown).toContain('$0.00 for each person');
   expect(shown).toContain('1 person can use this invite');
-  await expect(page.locator('ul')).toHaveCount(0);
+  await expect(page.locator('dl ul')).toHaveCount(0);
 });
 
 test('normal: one model, and the largest date', async ({ page, load }) => {
@@ -125,13 +133,14 @@ for (const [device, { userAgent, script }] of Object.entries(PHONES)) {
       await load(inviteWith({ n: 'Mira' }));
       const shown = await lines(page);
       expect(shown[0]).toBe('Mira is sharing AI models with you');
-      expect(shown.slice(-4)).toEqual([
+      expect(shown.slice(-5)).toEqual([
         'Velloc runs on a computer. Open this link there.',
-        `This needs the beta version of Velloc. ${LINK}`,
+        NO_VELLOC,
+        DOWNLOADS,
         COPY,
         HINT,
       ]);
-      expect(await controls(page)).toEqual([LINK, COPY]);
+      expect(await controls(page)).toEqual([DOWNLOADS, COPY]);
       await settle(page);
       expect(opened).toEqual([]);
     });
@@ -149,7 +158,7 @@ test('markup in names is shown as text and does nothing', async ({ page, load })
   const models = ['<img src=x onerror="window.ran=1">', '<b>bold</b> &amp; &lt;', '</bdi></li><h2>Alder</h2>'];
   await load(inviteWith({ n: sharer, m: models, mc: 3 }));
   await expect(page.getByRole('heading')).toHaveText([`${sharer} is sharing AI models with you`]);
-  expect(await page.locator('li').allTextContents()).toEqual(models);
+  expect(await page.locator('dl li').allTextContents()).toEqual(models);
   await expect(page.locator('main :is(script, img, b, h2)')).toHaveCount(0);
   await settle(page);
   expect(await page.evaluate(() => window.ran)).toBeUndefined();

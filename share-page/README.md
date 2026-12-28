@@ -13,7 +13,7 @@ only.
 | `main.js` | What happens on load: read the fragment, clear it, show a state, try to open Velloc. |
 | `invite.js` | The reader for invite codes. No DOM. |
 | `view.js` | What each state shows. |
-| `strings.js` | Every text the scripts show, and the address behind "Get Velloc", which is a placeholder. |
+| `strings.js` | Every text the scripts show, and the addresses of the installer and the download page. |
 | `open.js`, `copy.js`, `phone.js` | Opening the `velloc://` link, the clipboard, and telling phones apart. |
 | `_headers` | The response headers, in the format of Cloudflare Pages. |
 | `vectors/` | Test vectors for the reader. |

@@ -1,7 +1,7 @@
 // Builds what the page shows for each state (docs/invite-link.md section 4).
 // Everything from an invite becomes a text node in its own `bdi` element.
 
-import { GET_VELLOC_URL, strings } from './strings.js';
+import { DOWNLOADS_URL, INSTALLER_URL, strings } from './strings.js';
 
 /**
  * @typedef {object} Actions
@@ -40,14 +40,14 @@ export function expired(snapshot, actions) {
 
 /** @param {object} snapshot @param {Actions} actions @returns {Element[]} */
 export function phone(snapshot, actions) {
-  return [...details(snapshot), element('p', strings.phone), needsVelloc(), ...copyLink(actions)];
+  return [...details(snapshot), element('p', strings.phone), ...downloads(), ...copyLink(actions)];
 }
 
 /** @param {object} snapshot @param {Actions} actions @returns {Element[]} */
 export function normal(snapshot, actions) {
   const open = button(strings.open, actions.open);
   open.className = 'primary';
-  return [...details(snapshot), open, note(strings.nothingHappens), needsVelloc(), ...copyLink(actions)];
+  return [...details(snapshot), open, note(strings.nothingHappens), ...downloads(link(strings.installer, INSTALLER_URL)), ...copyLink(actions)];
 }
 
 function details(snapshot) {
@@ -71,14 +71,22 @@ function details(snapshot) {
   ];
 }
 
-function needsVelloc() {
+/** Where to get Velloc: `first`, which this device can use at once, then the page with all of it. */
+function downloads(...first) {
   // In a new tab, because coming back to this one would load it without its
   // code.
-  const link = element('a', strings.getVelloc);
-  link.href = GET_VELLOC_URL;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  return element('p', ...strings.needsVelloc(link));
+  const all = link(strings.downloads, DOWNLOADS_URL);
+  all.target = '_blank';
+  const list = element('ul', ...[...first, all].map((each) => element('li', each)));
+  list.className = 'links';
+  return [element('p', strings.noVelloc), list];
+}
+
+function link(label, href) {
+  const made = element('a', label);
+  made.href = href;
+  made.rel = 'noopener noreferrer';
+  return made;
 }
 
 function copyLink(actions) {

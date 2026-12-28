@@ -170,12 +170,12 @@ desktop). When in doubt it is a phone: no open attempt.
 
 | State | Shown |
 | --- | --- |
-| normal | Who is sharing and what (names, model count, allowance, use-by date, places), an **Open in Velloc** button, how to get Velloc and that the beta version is needed, a **Copy link** button with one line on where to paste it in Velloc, and a line for when nothing happens: copy the link and open it in a regular browser. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
+| normal | Who is sharing and what (names, model count, allowance, use-by date, places), an **Open in Velloc** button, how to get Velloc (the newest stable installer for Windows, and the download page with every version), a **Copy link** button with one line on where to paste it in Velloc, and a line for when nothing happens: copy the link and open it in a regular browser. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
 | unreadable | The link is not a complete invite; ask the sender for it again. No open attempt, no buttons that act on a code. This covers `notAnInvite`, `incomplete` and `invalid`. |
 | no code | The page was loaded without a fragment (reloaded, restored, or the bare address): open the link from the message again. Nothing else. |
 | newer version | This invite was made by a newer Velloc; update Velloc. **Copy link** stays, with its line. |
 | expired | Who it was from, and that it can no longer be used; ask them for a new one. No open attempt, no **Open in Velloc**. **Copy link** stays, with its line, because the page judges by this device's clock, which may be wrong. |
-| phone | The normal content without the open attempt, without **Open in Velloc** and without the line for when nothing happens: Velloc runs on a computer, so open this link there. **Copy link** stays, with its line. |
+| phone | The normal content without the open attempt, without **Open in Velloc** and without the line for when nothing happens and without the installer: Velloc runs on a computer, so open this link there. **Copy link** stays, with its line. |
 
 The page cannot know whether the places are used up or the invite was
 cancelled, and says nothing about either.
@@ -192,8 +192,9 @@ again. The hash in section 2 is available to a page only over `https`.
   been checked.
 - **Copy link** copies the full `https://` link from memory: the address the
   page was loaded with, unchanged.
-- The link to get Velloc opens in a new tab. Coming back to a page that was
-  left loads it without its code.
+- The link to the download page opens in a new tab. Coming back to a page that
+  was left loads it without its code. The installer's address answers with a
+  file, which leaves the page where it is.
 - No third-party resource of any kind: no analytics, fonts, images, styles or
   scripts from another origin. All script and style are files of the page's
   own origin; no inline script.

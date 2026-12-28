@@ -15,9 +15,10 @@ test('the keyboard reaches the controls in reading order', async ({ page, load, 
   await load(inviteWith());
   await expect.poll(() => opened.length).toBe(1);
   const open = page.getByRole('button', { name: 'Open in Velloc', exact: true });
-  const get = page.getByRole('link', { name: 'Get Velloc (opens in a new tab)', exact: true });
+  const installer = page.getByRole('link', { name: 'Download Velloc for Windows', exact: true });
+  const downloads = page.getByRole('link', { name: 'Other versions and systems (opens in a new tab)', exact: true });
   const copy = page.getByRole('button', { name: 'Copy link', exact: true });
-  for (const control of [open, get, copy]) {
+  for (const control of [open, installer, downloads, copy]) {
     await page.keyboard.press('Tab');
     await expect(control).toBeFocused();
     await expect(control).toHaveCSS('outline-style', 'solid');

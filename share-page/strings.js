@@ -1,8 +1,10 @@
 // Every text the scripts show. A text that holds a name or a link is a
 // function that takes the element for it and returns the pieces in order.
 
-// Placeholder until Velloc has a download page.
-export const GET_VELLOC_URL = 'https://github.com/VellocLabs/velloc-bootstrap/releases';
+/** The newest stable installer. */
+export const INSTALLER_URL = 'https://velloc.app/client-download/VellocSetup.exe';
+/** Every version, for every system. */
+export const DOWNLOADS_URL = 'https://velloc.app/download/';
 
 const dollars = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -38,8 +40,9 @@ export const strings = {
 
   open: 'Open in Velloc',
   nothingHappens: 'Nothing happens? Copy the link and open it in a regular browser.',
-  needsVelloc: (link) => ['This needs the beta version of Velloc. ', link],
-  getVelloc: 'Get Velloc (opens in a new tab)',
+  noVelloc: "Don't have Velloc yet?",
+  installer: 'Download Velloc for Windows',
+  downloads: 'Other versions and systems (opens in a new tab)',
   phone: 'Velloc runs on a computer. Open this link there.',
 
   copy: 'Copy link',
