@@ -36,6 +36,20 @@ test('with the default limits a full list of knock values and its admissions are
   await control.expectClose(1002);
 });
 
+test('a consumer that asks is told its address and country as Cloudflare says them', async (t) => {
+  await workerFor(t);
+  const s = scene(t);
+  const { room, knock, control } = await s.room();
+  const said = { 'CF-Connecting-IP': '203.0.113.7', 'CF-IPCountry': 'NZ' };
+  for (const asks of [true, false]) {
+    const consumer = await s.connect(paths.consumer(room), 'consumer', said);
+    await consumer.sendJson({ t: 'knock', value: knock.value, ...(asks && { where: true }) });
+    await s.claim(room, (await control.json()).leg);
+    const told = asks ? { where: { ip: '203.0.113.7', country: 'NZ' } } : {};
+    assert.deepEqual(await consumer.json(), { t: 'paired', ...told });
+  }
+});
+
 test('the largest list of knock values the settings allow fits the attachment', async (t) => {
   await workerFor(t, { KNOCKS_PER_ROOM: 126, ADMISSIONS_PER_KNOCK: 12, LEGS_PER_KNOCK: 12, LEGS_PER_ROOM: 20 });
   const s = scene(t);

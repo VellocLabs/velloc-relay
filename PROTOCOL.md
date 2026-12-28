@@ -266,7 +266,8 @@ without paused knock values leaves nothing behind.
 
 Everything else is kept only while connections exist: the connections, their
 roles, their leg ids, their deadlines, the list of admitted knock value hashes
-and the admission counts. A relay that restarts forgets it; clients reconnect.
+and the admission counts; and, for a consumer that asked for them, its IP
+address and country until it is paired. A relay that restarts forgets it; clients reconnect.
 A hosted relay may keep one wake-up time per room to enforce the time limits;
 it keeps no other room data.
 
@@ -275,7 +276,8 @@ characters of a room, connection counts and byte counts.
 
 The relay does see: both IP addresses; the room; the host token and every
 knock value shown to it; when each connection starts and ends; and the time
-and size of every forwarded message. What it can read of the clients' channel
+and size of every forwarded message. It tells an address or a country only to
+the consumer they belong to, and only if that consumer asked. What it can read of the clients' channel
 is listed in [docs/channel.md](docs/channel.md).
 
 ## 10. Where a relay is

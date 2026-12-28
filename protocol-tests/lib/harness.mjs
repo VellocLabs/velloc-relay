@@ -137,7 +137,7 @@ export class Client {
   #events = [];
   #waiter = null;
 
-  constructor(path, name = path) {
+  constructor(path, name = path, headers = {}) {
     this.name = name;
     // Taken before the connection starts, so that it is earlier than any
     // deadline the relay sets for this connection.
@@ -146,7 +146,7 @@ export class Client {
     // than the start of any deadline the relay sets on accepting it.
     this.openedAt = null;
     this.closed = null;
-    this.ws = new WebSocket(relayUrl() + path, { perMessageDeflate: false, createConnection: openSocket });
+    this.ws = new WebSocket(relayUrl() + path, { perMessageDeflate: false, createConnection: openSocket, headers });
     this.opened = new Promise((resolve, reject) => {
       this.ws.once('open', () => {
         this.openedAt = performance.now();
@@ -276,8 +276,8 @@ export function scene(t) {
 
   const self = {
     // Opens a connection and waits until the relay has accepted it.
-    async connect(path, name) {
-      const client = new Client(path, name);
+    async connect(path, name, headers) {
+      const client = new Client(path, name, headers);
       clients.push(client);
       await client.opened;
       return client;
