@@ -26,6 +26,9 @@
 //                its first message, 'waiting' from its admission until the
 //                sharer claims the leg, then 'paired'. From admission on:
 //                knock, the hash of its knock value as canonical text.
+//                where, what it is told when it asks where it connects from:
+//                its address and country. Kept from the connection to the
+//                pairing, and dropped at the first message if it does not ask.
 //   host         leg, the leg id of its route. Stage 'new' until it has
 //                claimed the leg, then 'paired'.
 //
@@ -53,6 +56,13 @@ const OPEN = 1;
 // The code given to the other side of a pair when one side closes with `code`.
 function passedOnCode(code) {
   return code === 1000 || (code >= 4410 && code <= 4499) ? code : 1000;
+}
+
+// Where the client of `request` connects from, as Cloudflare says it.
+function whereOf(request) {
+  const ip = request.headers.get('CF-Connecting-IP');
+  const country = request.cf?.country ?? request.headers.get('CF-IPCountry');
+  return { ...(ip && { ip }), ...(country && { country }) };
 }
 
 // What the object holds in memory between events. All of it can be rebuilt
@@ -113,7 +123,7 @@ export class Room extends DurableObject {
     const route = matchRoute(request);
     if (!route) return new Response(null, { status: 404 });
     const pair = new WebSocketPair();
-    await this.#event((now) => this.#accept(pair[1], route, now));
+    await this.#event((now) => this.#accept(pair[1], route, now, whereOf(request)));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -436,13 +446,14 @@ export class Room extends DurableObject {
 
   // Section 1: a new connection. It gets its deadline for the first message;
   // a consumer over the limit of those that have sent none is closed at once.
-  #accept(ws, { room, role, leg }, now) {
+  #accept(ws, { room, role, leg }, now, where) {
     const state = { role, room, stage: 'new' };
     let tags = ['control'];
     if (role === 'consumer') {
       // The id is minted here so that it can be a tag, which is fixed when
       // the connection is accepted. The leg exists only from the admission.
       state.leg = encodeHex(crypto.getRandomValues(new Uint8Array(16)));
+      state.where = where;
       tags = ['consumer', `leg:${state.leg}`];
     } else if (role === 'host') {
       state.leg = leg;
@@ -595,9 +606,10 @@ export class Room extends DurableObject {
     const parsed = this.#relayMessage(ws, state, message);
     if (!parsed) return;
     // Between `knock` and `paired` a consumer may send nothing.
-    const value = state.stage === 'new' ? readKnock(parsed) : null;
-    if (!value) return this.#close(ws, state, 1002);
-    const hash = encodeBase64url(await sha256(value));
+    const knock = state.stage === 'new' ? readKnock(parsed) : null;
+    if (!knock) return this.#close(ws, state, 1002);
+    if (!knock.where) delete state.where;
+    const hash = encodeBase64url(await sha256(knock.value));
     if (!this.#admit(hash, now)) return this.#close(ws, state, (await this.#isPaused(hash, now)) ? 4003 : 4001);
     state.stage = 'waiting';
     state.knock = hash;
@@ -622,13 +634,15 @@ export class Room extends DurableObject {
     const its = this.#state(consumer);
     this.#setDue(its, undefined);
     its.stage = 'paired';
+    const { where } = its;
+    delete its.where;
     this.#save(consumer, its);
     this.#setDue(state, undefined);
     state.stage = 'paired';
     this.#save(ws, state);
     this.#memory.peers.set(ws, consumer);
     this.#memory.peers.set(consumer, ws);
-    this.#sendMessage(consumer, { t: 'paired' });
+    this.#sendMessage(consumer, { t: 'paired', ...(where && { where }) });
     this.#sendMessage(ws, { t: 'paired' });
   }
 

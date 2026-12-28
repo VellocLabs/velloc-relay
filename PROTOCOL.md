@@ -26,8 +26,8 @@ is, and what it may do, only inside their own channel.
 - Relay messages are JSON objects sent as WebSocket **text** messages, with a
   string field `t` naming the message. An object with an unknown `t`, a
   missing or wrongly typed field, or any field not listed here is a protocol
-  error (close `1002`). The only field that may be left out is `paused` in
-  `knocks`.
+  error (close `1002`). The only fields that may be left out are `where` in
+  `knock` and `paused` in `knocks`.
 - So is a text message that is not a JSON object, a binary message where a
   relay message is expected, and a relay message other than the one its
   connection may send at that point: the first message of a control or leg
@@ -124,7 +124,9 @@ runs out.
 ## 3. Consumer connection
 
 1. The consumer connects to `/r/<room>/rt`.
-2. It sends `{"t":"knock","value":"<knock value>"}` as its first message. If
+2. It sends `{"t":"knock","value":"<knock value>"}` as its first message. With
+   `"where":true` in it the consumer asks where it connects from, which step 5
+   answers; no other value of that field is valid. If
    none arrives within the limit, the relay closes with `1002`.
 3. The relay hashes the value and checks:
    - the room has a sharer (section 2, step 5);
@@ -150,6 +152,11 @@ runs out.
    waits for the sharer to claim the leg (section 4). If it does not within
    the limit, the consumer is closed `4002`.
 5. The relay sends `{"t":"paired"}` to both sides, and only then forwards.
+   For a consumer that asked, its own message also has
+   `"where":{"ip":"<address>","country":"<two letters>"}`: the address its
+   connection comes from and the country of that address, each left out when
+   the relay does not know it. The sharer is never told either by the relay;
+   what a client does with its own is up to it.
 
 A consumer waits for `paired`. Any message it sends after `knock` and before
 `paired`, other than the heartbeat, is a protocol error.
@@ -259,7 +266,8 @@ without paused knock values leaves nothing behind.
 
 Everything else is kept only while connections exist: the connections, their
 roles, their leg ids, their deadlines, the list of admitted knock value hashes
-and the admission counts. A relay that restarts forgets it; clients reconnect.
+and the admission counts; and, for a consumer that asked for them, its IP
+address and country until it is paired. A relay that restarts forgets it; clients reconnect.
 A hosted relay may keep one wake-up time per room to enforce the time limits;
 it keeps no other room data.
 
@@ -268,7 +276,8 @@ characters of a room, connection counts and byte counts.
 
 The relay does see: both IP addresses; the room; the host token and every
 knock value shown to it; when each connection starts and ends; and the time
-and size of every forwarded message. What it can read of the clients' channel
+and size of every forwarded message. It tells an address or a country only to
+the consumer they belong to, and only if that consumer asked. What it can read of the clients' channel
 is listed in [docs/channel.md](docs/channel.md).
 
 ## 10. Where a relay is

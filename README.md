@@ -18,6 +18,8 @@ see can be checked:
 - It holds no provider credentials and no keys of either client.
 - Everything it forwards is encrypted end to end between the two clients. It
   cannot read a request or a reply, and it cannot answer in a client's place.
+- It tells a client its own IP address and country if that client asks, and
+  never those of the other one.
 - It does see both IP addresses, which room a connection belongs to, the
   secrets that let a client into a room, the sharer's public key, a stable
   identifier for each device that connects, and the time and size of every

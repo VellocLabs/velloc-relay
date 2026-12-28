@@ -53,9 +53,12 @@ export function readAuth(message) {
   return isExactly(message, 'auth', 'token') ? decodeBase64url(message.token, TOKEN_BYTES) : null;
 }
 
-// Returns the knock value bytes of a well-formed `knock` message, or null.
-export function readKnock(message) {
-  return isExactly(message, 'knock', 'value') ? decodeBase64url(message.value, KNOCK_BYTES) : null;
+// Reads a well-formed `knock` message. Returns { value, where }: the bytes of
+// the knock value, and whether the client asks where it connects from; or null.
+export function readKnock({ where, ...message }) {
+  if (where !== undefined && where !== true) return null;
+  const value = isExactly(message, 'knock', 'value') ? decodeBase64url(message.value, KNOCK_BYTES) : null;
+  return value && { value, where: where === true };
 }
 
 // Reads a well-formed `knocks` message with at most `maxEntries` entries in

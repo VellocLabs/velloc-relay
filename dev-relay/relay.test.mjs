@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import net from 'node:net';
 import { test } from 'node:test';
 
-import { newKnock, newRoom, scene, sleep } from '../protocol-tests/lib/harness.mjs';
+import { newKnock, newRoom, paths, scene, sleep } from '../protocol-tests/lib/harness.mjs';
 import { DEFAULT_LIMITS, resolveLimits } from './limits.mjs';
 import { createRelay } from './relay.mjs';
 
@@ -122,6 +122,19 @@ test('a request that is not a WebSocket upgrade of a route is answered 404 and i
   for (const [what, head] of Object.entries(requests)) {
     assert.match(await rawExchange(relay, head), NOT_FOUND, what);
   }
+});
+
+test('a consumer that asks is told its address and the country the relay was given', async (t) => {
+  const relay = await createRelay({ port: 0, country: 'NL' });
+  t.after(() => relay.close());
+  process.env.RELAY_URL = relay.url;
+  const s = scene(t);
+  const { room, knock, control } = await s.room();
+  const consumer = await s.connect(paths.consumer(room), 'consumer');
+  await consumer.sendJson({ t: 'knock', value: knock.value, where: true });
+  const leg = await s.claim(room, (await control.json()).leg);
+  await consumer.expectJson({ t: 'paired', where: { ip: '127.0.0.1', country: 'NL' } });
+  await leg.expectJson({ t: 'paired' });
 });
 
 test('close resolves while clients of every kind are still connected', async (t) => {
