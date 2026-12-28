@@ -47,10 +47,11 @@ bytes. A variable that is left out keeps its default.
 | `LEGS_PER_ROOM` | Legs per room, paired or waiting | 12 |
 | `LEGS_PER_KNOCK` | Legs per knock value, paired or waiting | 2 |
 | `ADMISSIONS_PER_KNOCK`, `ADMISSION_WINDOW_MS` | Admissions per knock value, and the time they are counted over | 10 per 60000 |
-| `KNOCKS_PER_ROOM` | Knock values per room | 64 |
+| `KNOCKS_PER_ROOM` | Knock values per room, admitted and paused together | 64 |
 | `PENDING_CONSUMERS_PER_ROOM` | Consumer connections that have not sent their first message, per room | 16 |
 | `FIRST_MESSAGE_MS` | Time to send the first message | 5000 |
 | `CLAIM_MS` | Time for the sharer to claim a leg | 10000 |
+| `PAUSED_KEEP_MS` | Time the paused list is kept without a control connection | 604800000 |
 | `FORWARDED_MESSAGE_BYTES` | Size of one forwarded message | 33554432 |
 | `RELAY_MESSAGE_BYTES` | Size of one relay message | 16384 |
 | `BACKLOG_BYTES` | Not in PROTOCOL.md: how much may wait to be sent to one side of a pair before a further message for it ends the pair | 33554432 |
@@ -78,14 +79,16 @@ them. Setting `observability.logs.enabled` to `false` keeps nothing.
 ## How a room is kept
 
 An object is rebuilt with empty memory each time it wakes, so a room keeps
-what it knows with its connections:
+what it knows with its connections, except the paused knock values, which
+outlive them:
 
 | What | Where |
 | --- | --- |
 | Role of a connection, and the leg id of the two halves of a leg | Tags of the connection |
 | Stage of a connection, its deadline, the hash a consumer was admitted with | Attachment of the connection |
-| List of knock value hashes, and the admission times of each | Attachment of the control connection; both go when it is replaced or closes |
-| The earliest deadline of any connection | One alarm, the only use of the storage API |
+| List of admitted knock value hashes, and the admission times of each | Attachment of the control connection; both go when it is replaced or closes |
+| Paused knock value hashes, and the time at which they are forgotten | One record in the storage of the object, only while there are any |
+| The earliest of the deadlines of the connections and the end of that record | One alarm |
 
 Time limits are deadlines in attachments. They are checked before every event
 of the room, and one alarm at the earliest of them closes a connection that
@@ -94,8 +97,18 @@ is due when nothing else happens in the room. A timer was not used: a pending
 long as the timer runs, and a timer is lost with the object's memory. Deadlines
 checked only on the next event would cost nothing, but would leave a consumer
 whose leg is never claimed waiting until something else happened in the room.
-When the last connection of a room goes, the alarm and everything else stored
-for the object are deleted.
+When the last connection of a room goes and it has no paused knock value, the
+alarm and everything else stored for the object are deleted.
+
+The record of paused knock values is written when `knocks` changes them and
+when the control connection leaves, each time with an end `PAUSED_KEEP_MS`
+later. When the alarm finds the record past its end, it moves the end on if the
+room has a control connection and deletes the record otherwise. There is no
+record without an alarm, so none is left behind when a deploy or a failure
+drops the connections without a close event; the time then counts from the last
+write, so the list can be forgotten sooner than `PAUSED_KEEP_MS` after the
+sharer was last connected, never later. The record is read for a consumer that
+is not admitted, not for a forwarded message.
 
 The heartbeat is answered by the runtime (`setWebSocketAutoResponse`) and does
 not wake the object.
@@ -120,6 +133,10 @@ that added this directory links each statement.
   can hibernate, and an object that can is not billed.
 - When the last connection of a room goes, deleting what is stored counts as
   rows written.
+- A room with paused knock values writes their record, and an alarm if none is
+  early enough, when they change, when the sharer disconnects, and once per
+  `PAUSED_KEEP_MS` while the sharer stays connected. A consumer that is refused
+  may read it (one row).
 
 ## Running and testing it here
 
@@ -138,11 +155,11 @@ itself, so the tests read the file a deploy reads. `npm test` runs:
    `protocol-tests/profile.json`, twice. The second time every room forgets
    what it holds in memory before each event
    ([test/forgetful.mjs](test/forgetful.mjs)), which shows that a room rebuilds
-   everything it needs from its connections.
+   everything it needs from its connections and its storage.
 2. [test/](test/): the settings, the default limits, the largest settings an
-   attachment allows, deadlines that pass with no other event in the room, a
-   side of a pair that takes nothing, and connections that never answer
-   their close.
+   attachment allows, deadlines that pass with no other event in the room,
+   paused knock values of a room that has left memory, a side of a pair that
+   takes nothing, and connections that never answer their close.
 
 ## Beyond the protocol
 

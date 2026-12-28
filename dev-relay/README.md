@@ -2,7 +2,7 @@
 
 A relay for one machine that implements [PROTOCOL.md](../PROTOCOL.md) in plain
 Node, for development and tests. It keeps everything in memory and nothing on
-disk. Its only runtime dependency is the `ws` package.
+disk, so it forgets paused knock values when it stops. Its only runtime dependency is the `ws` package.
 
 ## Running it
 

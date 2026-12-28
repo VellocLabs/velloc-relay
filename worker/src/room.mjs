@@ -1,11 +1,17 @@
 // One room of PROTOCOL.md as a Durable Object that uses the WebSocket
 // Hibernation API. The object is rebuilt with empty memory each time it wakes,
-// so everything a room knows is kept with its connections:
+// so everything a room knows is kept with its connections, except the paused
+// knock values, which outlive them:
 //
 //   tags         'control', 'consumer' or 'host' (the sharer's half of a
 //                leg), and for the two halves of a leg 'leg:<legId>'.
 //   attachment   the state of the connection, described below.
-//   one alarm    at the earliest deadline of any connection.
+//   one alarm    no later than the earliest deadline of any connection and
+//                than the end of the stored record.
+//   storage      under 'paused', only while there are any: { hashes, until },
+//                the paused knock value hashes as canonical text and the time
+//                in milliseconds at which they are forgotten if the room has
+//                no control connection then.
 //
 // State in the attachment of a connection, by role:
 //
@@ -38,6 +44,9 @@ import { matchRoute } from './routes.mjs';
 
 const HASH_BYTES = 32;
 
+// The storage key of the paused knock values.
+const PAUSED = 'paused';
+
 // readyState of a WebSocket that has not begun to close.
 const OPEN = 1;
 
@@ -47,7 +56,7 @@ function passedOnCode(code) {
 }
 
 // What the object holds in memory between events. All of it can be rebuilt
-// from the connections.
+// from the connections and the storage.
 function emptyMemory() {
   return {
     // WebSocket -> state of a connection that has not ended.
@@ -68,6 +77,9 @@ function emptyMemory() {
     // The time of the stored alarm; null if there is none, undefined if not
     // known.
     alarm: undefined,
+    // The stored record of paused knock values; null if there is none,
+    // undefined if not read yet.
+    paused: undefined,
     // False once nothing is stored for the room; undefined if not known.
     stored: undefined,
   };
@@ -85,6 +97,8 @@ export class Room extends DurableObject {
   #tail = Promise.resolve();
   // Whether a connection has ended during the event being handled.
   #left = false;
+  // Whether an authenticated control connection has ended during it.
+  #controlLeft = false;
 
   constructor(ctx, env) {
     super(ctx, env);
@@ -141,10 +155,17 @@ export class Room extends DurableObject {
     });
   }
 
-  // The deadlines are enforced before every event, this one included.
+  // The deadlines are enforced before every event, this one included. What
+  // remains is the stored record: past its end it is kept on for a room that
+  // has a control connection, and deleted otherwise.
   async alarm() {
-    await this.#event(() => {
+    await this.#event(async (now) => {
       this.#memory.alarm = null;
+      const record = await this.#paused();
+      if (!record) return;
+      if (record.until > now) await this.#cover(Math.min(record.until, this.#earliest()));
+      else if (this.#control()) await this.#keepPaused(record.hashes, now);
+      else await this.#dropPaused();
     });
   }
 
@@ -156,13 +177,14 @@ export class Room extends DurableObject {
     const run = this.#tail.then(async () => {
       if (this.constructor.forgetful) this.#memory = emptyMemory();
       this.#left = false;
+      this.#controlLeft = false;
       const now = Date.now();
       this.#expire(now);
       const before = this.#earliest();
       try {
         await handle(now);
       } finally {
-        await this.#settle(before);
+        await this.#settle(before, now);
       }
     });
     this.#tail = run.catch(() => {});
@@ -182,30 +204,81 @@ export class Room extends DurableObject {
   }
 
   // Keeps the alarm no later than the earliest deadline, given that deadline
-  // as it was when the event began. With no connection left, removes whatever
-  // is stored for the room.
-  async #settle(before) {
+  // as it was when the event began. Starts the time the paused knock values
+  // are kept when the room has lost its control connection. With no connection
+  // and no paused knock value left, removes whatever is stored for the room.
+  async #settle(before, now) {
     const memory = this.#memory;
+    if (this.#controlLeft && !this.#control()) {
+      const record = await this.#paused();
+      if (record) await this.#keepPaused(record.hashes, now);
+    }
     const due = this.#earliest();
     if (due !== Infinity) {
       // An alarm that is not known is one an earlier event set, no later
       // than the earliest deadline of that time.
-      const covered = memory.alarm === undefined ? due >= before : memory.alarm !== null && memory.alarm <= due;
-      if (!covered) {
-        await this.ctx.storage.setAlarm(due);
-        memory.alarm = due;
-        memory.stored = true;
-      }
+      if (memory.alarm !== undefined || due < before) await this.#cover(due);
       return;
     }
     if (!this.#left || memory.stored === false) return;
     for (const ws of this.ctx.getWebSockets()) {
       if (this.#state(ws).stage !== 'ended') return;
     }
+    if (await this.#paused()) return;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     memory.alarm = null;
     memory.stored = false;
+  }
+
+  // Makes sure there is an alarm no later than `time`. An earlier one stays.
+  async #cover(time) {
+    const memory = this.#memory;
+    if (memory.alarm === undefined) memory.alarm = await this.ctx.storage.getAlarm();
+    if (memory.alarm !== null && memory.alarm <= time) return;
+    await this.ctx.storage.setAlarm(time);
+    memory.alarm = time;
+    memory.stored = true;
+  }
+
+  // The stored record of paused knock values, or null.
+  async #paused() {
+    const memory = this.#memory;
+    if (memory.paused === undefined) memory.paused = (await this.ctx.storage.get(PAUSED)) ?? null;
+    return memory.paused;
+  }
+
+  // Stores `hashes` as the paused knock values, kept for the whole time from
+  // `now`. The alarm is set first, so there is no record without one.
+  async #keepPaused(hashes, now) {
+    const record = { hashes, until: this.#deadline(now, this.#limits.pausedKeepMs) };
+    await this.#cover(record.until);
+    await this.ctx.storage.put(PAUSED, record);
+    this.#memory.paused = record;
+    this.#memory.stored = true;
+  }
+
+  async #dropPaused() {
+    await this.ctx.storage.delete(PAUSED);
+    this.#memory.paused = null;
+    // The room may have nothing left to keep.
+    this.#left = true;
+  }
+
+  // Replaces the paused knock values with `hashes`, an array of canonical
+  // text. Writes only if they differ from the stored ones.
+  async #setPaused(hashes, now) {
+    const stored = (await this.#paused())?.hashes ?? [];
+    if (hashes.length === stored.length && hashes.every((hash) => stored.includes(hash))) return;
+    if (hashes.length > 0) await this.#keepPaused(hashes, now);
+    else await this.#dropPaused();
+  }
+
+  // Whether the knock value with this hash is paused. A record past its end
+  // counts only while the room has a control connection.
+  async #isPaused(hash, now) {
+    const record = await this.#paused();
+    return record !== null && record.hashes.includes(hash) && (record.until > now || this.#control() !== null);
   }
 
   // The state of a connection, from memory or from its attachment.
@@ -297,6 +370,7 @@ export class Room extends DurableObject {
   #retire(ws, state) {
     const memory = this.#memory;
     this.#setDue(state, undefined);
+    if (state.role === 'control' && state.stage === 'ready') this.#controlLeft = true;
     state.stage = 'ended';
     delete state.knocks;
     delete state.admitted;
@@ -402,7 +476,7 @@ export class Room extends DurableObject {
     // get here is answered the same way and goes no further.
     if (message === 'ping') return this.#send(ws, 'pong');
     if (state.stage === 'paired') return this.#forward(ws, state, message);
-    if (state.role === 'control') return this.#fromControl(ws, state, message);
+    if (state.role === 'control') return this.#fromControl(ws, state, message, now);
     if (state.role === 'consumer') return this.#fromConsumer(ws, state, message, now);
     return this.#fromHost(ws, state, message);
   }
@@ -427,7 +501,7 @@ export class Room extends DurableObject {
   }
 
   // Section 2: the control connection.
-  async #fromControl(ws, state, message) {
+  async #fromControl(ws, state, message, now) {
     const parsed = this.#relayMessage(ws, state, message);
     if (!parsed) return;
     if (state.stage === 'new') {
@@ -436,6 +510,9 @@ export class Room extends DurableObject {
       if (!(await this.#tokenOpensRoom(token, state.room))) return this.#close(ws, state, 4401);
       const previous = this.#control();
       if (previous) this.#close(previous, this.#state(previous), 4409);
+      // A record that ended while the room had no control connection must not
+      // count again now that it has one.
+      else if ((await this.#paused())?.until <= now) await this.#dropPaused();
       this.#setDue(state, undefined);
       state.stage = 'ready';
       state.knocks = null;
@@ -445,9 +522,10 @@ export class Room extends DurableObject {
       this.#sendMessage(ws, { t: 'ready' });
       return;
     }
-    const hashes = readKnocks(parsed, this.#limits.knocksPerRoom);
-    if (!hashes) return this.#close(ws, state, 1002);
-    this.#setKnocks(ws, state, hashes);
+    const knocks = readKnocks(parsed, this.#limits.knocksPerRoom);
+    if (!knocks) return this.#close(ws, state, 1002);
+    this.#setKnocks(ws, state, knocks.admitted);
+    await this.#setPaused([...knocks.paused.keys()], now);
   }
 
   // Replaces the list of knock values of the control connection with
@@ -520,7 +598,7 @@ export class Room extends DurableObject {
     const value = state.stage === 'new' ? readKnock(parsed) : null;
     if (!value) return this.#close(ws, state, 1002);
     const hash = encodeBase64url(await sha256(value));
-    if (!this.#admit(hash, now)) return this.#close(ws, state, 4001);
+    if (!this.#admit(hash, now)) return this.#close(ws, state, (await this.#isPaused(hash, now)) ? 4003 : 4001);
     state.stage = 'waiting';
     state.knock = hash;
     this.#setDue(state, this.#deadline(now, this.#limits.claimMs));

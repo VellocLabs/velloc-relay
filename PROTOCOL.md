@@ -26,7 +26,8 @@ is, and what it may do, only inside their own channel.
 - Relay messages are JSON objects sent as WebSocket **text** messages, with a
   string field `t` naming the message. An object with an unknown `t`, a
   missing or wrongly typed field, or any field not listed here is a protocol
-  error (close `1002`).
+  error (close `1002`). The only field that may be left out is `paused` in
+  `knocks`.
 - So is a text message that is not a JSON object, a binary message where a
   relay message is expected, and a relay message other than the one its
   connection may send at that point: the first message of a control or leg
@@ -75,21 +76,31 @@ first message of a connection.
 
 A new authenticated control connection replaces the previous one for the room
 (the old one is closed `4409` and does not reconnect by itself: two copies of
-one sharer would otherwise replace each other for ever). It starts with an empty list of knock values,
-also when it replaces one. Legs already paired are not affected. A leg that is
+one sharer would otherwise replace each other for ever). It starts with an
+empty list of admitted knock values, also when it replaces one; the paused
+list (below) belongs to the room and stays. Legs already paired are not affected. A leg that is
 waiting to be claimed stays claimable; the new control connection gets no
 `open` for it.
 
 After `ready` the sharer may send, at any time:
 
 ```
-{"t":"knocks","set":["<hash>", ...]}
+{"t":"knocks","set":["<hash>", ...],"paused":["<hash>", ...]}
 ```
 
-`set` replaces the whole list of admitted knock values; each entry is the hash
-of a knock value. At most 64 entries; more is a protocol error. Removing a
-hash stops new admissions for it and does not close legs already paired: the
-sharer closes those itself.
+`set` replaces the whole list of admitted knock values and `paused` the whole
+list of paused ones; each entry is the hash of a knock value. `paused` may be
+left out, which means an empty list. The two together have at most 64 entries;
+more is a protocol error. A hash in both is paused. Taking a hash out of `set`,
+whether it is paused or removed, stops new admissions for it and does not close
+legs already paired: the sharer closes those itself.
+
+A paused knock value is not admitted, and a consumer that shows it is told so
+(section 3). The paused list belongs to the room and not to the control
+connection. It stays when that connection closes or is replaced, until the next
+`knocks`, and is forgotten once the room has had no control connection for 7
+days. A relay that restarts, or that loses a control connection without seeing
+it close, may forget it sooner.
 
 The relay sends on the control connection:
 
@@ -125,10 +136,16 @@ runs out.
      hash when a `knocks` takes it off the list.
 
    Legs waiting to be claimed count. If any check fails the relay closes with
-   `4001`. A consumer is not told which one: an outsider must not learn
-   whether a sharer is online, whether a knock value is valid, or whether its
-   other holder is connected. Why a person can no longer use a room is said by
-   the sharer, inside the channel.
+   `4001`, except that a hash in the room's paused list (section 2) is closed
+   with `4003`, whether or not the room has a sharer. Neither creates a leg,
+   sends `open` or counts as an admission.
+
+   A consumer closed `4001` is not told which check failed: an outsider must
+   not learn whether a sharer is online, whether a knock value is valid, or
+   whether its other holder is connected. `4003` tells only somebody who holds
+   the knock value, and only that it is paused, not whether the sharer is
+   online. Why a person can no longer use a room is said by the sharer, inside
+   the channel.
 4. The relay mints a `legId`, sends `open` on the control connection, and
    waits for the sharer to claim the leg (section 4). If it does not within
    the limit, the consumer is closed `4002`.
@@ -190,10 +207,11 @@ first: section 2 depends on a room having exactly one control connection.
 | Legs per room, paired or waiting | 12 |
 | Legs per knock value, paired or waiting | 2 |
 | Admissions per knock value | 10 per minute |
-| Knock values per room | 64 |
+| Knock values per room, admitted and paused together | 64 |
 | Consumer connections that have not sent their first message, per room | 16 |
 | Time to send the first message | 5 s |
 | Time for the sharer to claim a leg | 10 s |
+| Time the paused list is kept without a control connection | 7 days |
 | Size of one forwarded message | 32 MiB |
 | Size of one relay message | 16 KiB |
 
@@ -204,7 +222,8 @@ first: section 2 depends on a room having exactly one control connection.
 - A time limit is a lower bound. The relay closes no earlier than the limit,
   and no later than the next event for the room after it. Each waiting
   connection carries its own deadline, so a relay whose memory is cleared
-  between events still enforces it.
+  between events still enforces it. A paused list past its time is no longer
+  used, also if the relay has not deleted it yet.
 - A deployment should also limit connections per source address in front of
   the room.
 
@@ -217,13 +236,14 @@ first: section 2 depends on a room having exactly one control connection.
 | `1009` | relay | message too large | not retry the same message |
 | `4001` | relay | a consumer cannot be let in right now | retry slowly |
 | `4002` | relay | the sharer did not claim the leg in time | retry |
+| `4003` | relay | the sharer paused this knock value | show it, retry slowly |
 | `4401` | relay | wrong or missing host token | not retry |
 | `4404` | relay | unknown leg | not retry |
 | `4409` | relay | replaced by a newer control connection | not retry by itself |
 | `4410` to `4499` | the other client | set by the clients' channel, passed on unchanged | see the channel |
 
 A close code arrives over a path neither client trusts. A client uses it to
-decide when to retry and nothing else: never to conclude that access was
+decide when to retry and what to show meanwhile, and nothing else: never to conclude that access was
 removed, and never to delete anything.
 
 A client takes a connection as closed once the close has reached it. A relay
@@ -232,11 +252,16 @@ handshake.
 
 ## 9. What the relay keeps and sees
 
-Nothing about a room outlives its connections. In memory, per room and only
-while connections exist: the connections, their roles, their leg ids, their
-deadlines, the list of knock value hashes and the admission counts. A relay that restarts forgets
-every room; clients reconnect. A hosted relay may keep one wake-up time per
-room to enforce the time limits; it keeps no other room data.
+One thing about a room outlives its connections: the hashes of its paused knock
+values, with the time at which they are forgotten, at most 7 days after the
+sharer was last connected. A hosted relay may keep them in storage. A room
+without paused knock values leaves nothing behind.
+
+Everything else is kept only while connections exist: the connections, their
+roles, their leg ids, their deadlines, the list of admitted knock value hashes
+and the admission counts. A relay that restarts forgets it; clients reconnect.
+A hosted relay may keep one wake-up time per room to enforce the time limits;
+it keeps no other room data.
 
 Logs hold no message content, no token and no knock value: at most the first 8
 characters of a room, connection counts and byte counts.

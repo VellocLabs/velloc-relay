@@ -82,7 +82,7 @@ describe('0 encoding', { concurrency: true }, () => {
       await expectProtocolError(s, paths.consumer(room), JSON.stringify(message), 'consumer');
     }
     const hash = newKnock().hash;
-    for (const message of [{ t: 'knocks' }, { t: 'knocks', set: hash }, { t: 'knocks', set: { 0: hash } }, { t: 'knocks', set: [1] }, { t: 'knocks', set: [hash, null] }]) {
+    for (const message of [{ t: 'knocks' }, { t: 'knocks', set: hash }, { t: 'knocks', set: { 0: hash } }, { t: 'knocks', set: [1] }, { t: 'knocks', set: [hash, null] }, { t: 'knocks', paused: [hash] }, { t: 'knocks', set: [], paused: null }, { t: 'knocks', set: [], paused: hash }, { t: 'knocks', set: [], paused: { 0: hash } }, { t: 'knocks', set: [], paused: [hash, 1] }]) {
       const control = await s.control(room);
       await control.sendJson(message);
       await control.expectClose(1002);
@@ -100,6 +100,9 @@ describe('0 encoding', { concurrency: true }, () => {
     const control = await s.control(room);
     await control.sendJson({ t: 'knocks', set: [], extra: 1 });
     await control.expectClose(1002);
+    const pausing = await s.control(room);
+    await pausing.sendJson({ t: 'knocks', set: [], paused: [], extra: 1 });
+    await pausing.expectClose(1002);
   });
 
   test('0: a message that is not the one the connection expects is a protocol error', async (t) => {
@@ -176,9 +179,11 @@ describe('0 encoding', { concurrency: true }, () => {
       empty: '',
     };
     for (const [what, hash] of Object.entries(hashes)) {
-      const control = await s.control(room, undefined, `control with a hash ${what}`);
-      await control.sendJson({ t: 'knocks', set: [good, hash] });
-      await control.expectClose(1002);
+      for (const lists of [{ set: [good, hash] }, { set: [good], paused: [hash] }]) {
+        const control = await s.control(room, undefined, `control with a hash ${what}`);
+        await control.sendJson({ t: 'knocks', ...lists });
+        await control.expectClose(1002);
+      }
     }
   });
 

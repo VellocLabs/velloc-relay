@@ -7,6 +7,7 @@
   "pendingConsumersPerRoom": 3,
   "firstMessageMs": 1500,
   "claimMs": 2000,
+  "pausedKeepMs": 3000,
   "forwardedMessageBytes": 262144,
   "relayMessageBytes": 4096
 }
