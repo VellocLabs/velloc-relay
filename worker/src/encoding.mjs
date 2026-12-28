@@ -101,16 +101,25 @@ export function readKnock(message) {
   return isExactly(message, 'knock', 'value') ? decodeBase64url(message.value, KNOCK_BYTES) : null;
 }
 
-// Returns the hashes of a well-formed `knocks` message with at most
-// `maxEntries` entries as a Map from their canonical text to their bytes, or
-// null. Canonical text is unique per value, so comparing it compares the
-// bytes.
+// Reads a well-formed `knocks` message with at most `maxEntries` entries in
+// its two lists together. Returns { admitted, paused }, each a Map from the
+// canonical text of a hash to its bytes, or null. Canonical text is unique per
+// value, so comparing it compares the bytes. A hash in both lists is only in
+// `paused`.
 export function readKnocks(message, maxEntries) {
-  if (!isExactly(message, 'knocks', 'set')) return null;
-  const { set } = message;
-  if (!Array.isArray(set) || set.length > maxEntries) return null;
+  const { t, set, paused: held = [], ...rest } = message;
+  if (t !== 'knocks' || Object.keys(rest).length > 0) return null;
+  if (!Array.isArray(set) || !Array.isArray(held) || set.length + held.length > maxEntries) return null;
+  const admitted = readHashes(set);
+  const paused = readHashes(held);
+  if (!admitted || !paused) return null;
+  for (const hash of paused.keys()) admitted.delete(hash);
+  return { admitted, paused };
+}
+
+function readHashes(entries) {
   const hashes = new Map();
-  for (const entry of set) {
+  for (const entry of entries) {
     const bytes = decodeBase64url(entry, HASH_BYTES);
     if (bytes === null) return null;
     hashes.set(entry, bytes);

@@ -291,17 +291,20 @@ export function scene(t) {
     },
 
     // An authenticated control connection. With `knocks` it also sends that
-    // list of knock values, after which the room has a sharer.
-    async control(room, knocks, name = 'control') {
+    // list of knock values, and `paused` if given, after which the room has a
+    // sharer.
+    async control(room, knocks, name = 'control', paused = undefined) {
       const control = await self.connect(paths.control(room), name);
       await control.sendJson({ t: 'auth', token: room.token });
       await control.expectJson({ t: 'ready' });
-      if (knocks) await self.setKnocks(control, knocks);
+      if (knocks) await self.setKnocks(control, knocks, paused);
       return control;
     },
 
-    setKnocks(control, knocks) {
-      return control.sendJson({ t: 'knocks', set: knocks.map((knock) => knock.hash) });
+    // Sends `knocks`, without its field `paused` unless a list is given.
+    setKnocks(control, knocks, paused) {
+      const hashes = (list) => list.map((knock) => knock.hash);
+      return control.sendJson({ t: 'knocks', set: hashes(knocks), ...(paused && { paused: hashes(paused) }) });
     },
 
     // A consumer connection that has sent its knock value.
@@ -327,6 +330,12 @@ export function scene(t) {
     async refuse(room, knock, name = 'refused consumer') {
       const consumer = await self.knock(room, knock, name);
       return consumer.expectClose(4001);
+    },
+
+    // A consumer the relay tells that its knock value is paused.
+    async refusePaused(room, knock, name = 'paused consumer') {
+      const consumer = await self.knock(room, knock, name);
+      return consumer.expectClose(4003);
     },
 
     // The sharer's half of a leg, authenticated.

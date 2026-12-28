@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import net from 'node:net';
 import { test } from 'node:test';
 
-import { newKnock, newLegId, newRoom, paths, request, scene, sleep } from '../../protocol-tests/lib/harness.mjs';
+import { IDLE, newKnock, newLegId, newRoom, paths, request, scene, sleep } from '../../protocol-tests/lib/harness.mjs';
 import { startWorker } from '../local.mjs';
 
 // Starts the Worker for one test and points the scripted clients at it.
@@ -88,6 +88,49 @@ test('a deadline closes its connection without another event in the room', async
   assert.ok(closed.at - consumer.startedAt >= claimMs, 'consumer closed before the limit');
   await control.expectJson({ t: 'closed', leg: legId });
   await control.expectAlive();
+});
+
+test('paused knock values outlast an object that has left memory, with and without a sharer', async (t) => {
+  await workerFor(t);
+  const s = scene(t);
+  const paused = newKnock();
+  const [online, offline] = [newRoom(), newRoom()];
+  const control = await s.control(online, [], 'control', [paused]);
+  const gone = await s.control(offline, [], 'control that leaves', [paused]);
+  gone.close(1000);
+  await gone.expectClose(1000);
+
+  // With the default limit no alarm wakes the rooms meanwhile.
+  await sleep(IDLE);
+  await s.refusePaused(online, paused);
+  await s.refusePaused(offline, paused);
+  await s.refuse(offline, newKnock());
+  await control.expectAlive();
+});
+
+test('the deadline of a connection and the end of the paused list each keep their alarm', async (t) => {
+  const firstMessageMs = 300;
+  const pausedKeepMs = 1500;
+  await workerFor(t, { FIRST_MESSAGE_MS: firstMessageMs, PAUSED_KEEP_MS: pausedKeepMs });
+  const s = scene(t);
+  const room = newRoom();
+  const paused = newKnock();
+  const control = await s.control(room, [], 'control', [paused]);
+  control.close(1000);
+  await control.expectClose(1000);
+  const left = performance.now();
+
+  // The alarm fires for this connection, whose end leaves the room without
+  // any, and the paused list is still there.
+  const idle = await s.connect(paths.consumer(room), 'idle consumer');
+  await idle.expectClose(1002, firstMessageMs + 1000);
+  await s.refusePaused(room, paused);
+  await sleep(left + pausedKeepMs + 250 - performance.now());
+  await s.refuse(room, paused);
+
+  // A room whose storage was cleared starts again like a new one.
+  const again = await s.connect(paths.consumer(room), 'idle consumer after');
+  await again.expectClose(1002, firstMessageMs + 1000);
 });
 
 test('a message over what the platform delivers closes its connection 1009 and the other side 1000', async (t) => {

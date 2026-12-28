@@ -12,6 +12,7 @@ const SETTINGS = Object.freeze({
   pendingConsumersPerRoom: ['PENDING_CONSUMERS_PER_ROOM', 16],
   firstMessageMs: ['FIRST_MESSAGE_MS', 5_000],
   claimMs: ['CLAIM_MS', 10_000],
+  pausedKeepMs: ['PAUSED_KEEP_MS', 7 * 24 * 60 * 60 * 1000],
   forwardedMessageBytes: ['FORWARDED_MESSAGE_BYTES', 32 * 1024 * 1024],
   relayMessageBytes: ['RELAY_MESSAGE_BYTES', 16 * 1024],
   // Not in PROTOCOL.md: how much may wait to be sent to one side of a pair

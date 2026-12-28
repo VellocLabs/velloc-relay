@@ -33,16 +33,18 @@ what to expect.
 | `legsPerRoom` | Legs per room, paired or waiting |
 | `legsPerKnock` | Legs per knock value, paired or waiting |
 | `admissionsPerKnock`, `admissionWindowMs` | Admissions per knock value, and the time they are counted over |
-| `knocksPerRoom` | Knock values per room |
+| `knocksPerRoom` | Knock values per room, admitted and paused together |
 | `pendingConsumersPerRoom` | Consumer connections that have not sent their first message, per room |
 | `firstMessageMs` | Time to send the first message |
 | `claimMs` | Time for the sharer to claim a leg |
+| `pausedKeepMs` | Time the paused list is kept without a control connection |
 | `forwardedMessageBytes` | Size of one forwarded message |
 | `relayMessageBytes` | Size of one relay message |
 
 Times are in milliseconds, sizes in bytes. The cases rely on
 `legsPerKnock >= 2`, on `legsPerRoom` not being a multiple of `legsPerKnock`,
-on `admissionsPerKnock > legsPerKnock`, and on `firstMessageMs < claimMs`.
+on `admissionsPerKnock > legsPerKnock`, on `firstMessageMs < claimMs`, and on
+`pausedKeepMs` being long enough to connect a few clients in half of it.
 
 ## How the cases are written
 

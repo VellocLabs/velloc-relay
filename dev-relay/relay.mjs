@@ -1,5 +1,5 @@
 // A relay for one machine that implements PROTOCOL.md. All state is in
-// memory; a room exists only while it has connections.
+// memory; a room exists while it has connections or paused knock values.
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -19,17 +19,23 @@ const LOW_WATER = 256 * 1024;
 // heartbeats go unanswered until the client reads.
 const MAX_UNSENT_PONGS = 32;
 
+// The longest delay a timer takes.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 // Calls `fn` once, no earlier than `ms` milliseconds from now. Returns a
-// function that cancels the call.
+// function that cancels the call. Does not keep the process alive.
 function atDeadline(ms, fn) {
   const due = performance.now() + ms;
   let timer;
+  const wait = (left) => {
+    timer = setTimeout(check, Math.min(Math.ceil(left), MAX_TIMER_MS)).unref();
+  };
   const check = () => {
     const left = due - performance.now();
-    if (left > 0) timer = setTimeout(check, Math.ceil(left));
+    if (left > 0) wait(left);
     else fn();
   };
-  timer = setTimeout(check, ms);
+  wait(ms);
   return () => clearTimeout(timer);
 }
 
@@ -74,6 +80,10 @@ export async function createRelay({
         // Admitted knock value hashes; null until the control connection has
         // sent its first `knocks`, which is when the room has a sharer.
         knocks: null,
+        // Paused knock value hashes. They stay when the control connection
+        // goes, until this deadline.
+        paused: new Set(),
+        cancelPausedDeadline: () => {},
         // Consumer connections that have not sent a first message.
         pending: new Set(),
         // leg id -> leg, waiting or paired.
@@ -84,6 +94,11 @@ export async function createRelay({
       rooms.set(id, room);
     }
     return room;
+  }
+
+  // Forgets a room that has nothing left to keep.
+  function dropIfEmpty(room) {
+    if (room.connections.size === 0 && room.paused.size === 0) rooms.delete(room.id);
   }
 
   function logRoom(room, text) {
@@ -122,6 +137,10 @@ export async function createRelay({
     if (room.control === conn) {
       room.control = null;
       room.knocks = null;
+      room.cancelPausedDeadline = atDeadline(limits.pausedKeepMs, () => {
+        room.paused = new Set();
+        dropIfEmpty(room);
+      });
     }
     if (conn.leg) endLeg(room, conn.leg, conn, peerCode);
   }
@@ -171,13 +190,15 @@ export async function createRelay({
       const previous = room.control;
       room.control = conn;
       room.knocks = null;
+      room.cancelPausedDeadline();
       if (previous) closeByRelay(previous, 4409);
       sendMessage(conn, { t: 'ready' });
       return;
     }
     const knocks = readKnocks(message, limits.knocksPerRoom);
     if (!knocks) return closeByRelay(conn, 1002);
-    room.knocks = knocks;
+    room.knocks = knocks.admitted;
+    room.paused = knocks.paused;
     const now = performance.now();
     for (const [hash, times] of room.admissions) {
       if (times.every((time) => now - time >= limits.admissionWindowMs)) room.admissions.delete(hash);
@@ -216,7 +237,7 @@ export async function createRelay({
     const value = first ? readKnock(message) : null;
     if (!value) return closeByRelay(conn, 1002);
     const hash = sha256(value).toString('base64url');
-    if (!admit(room, hash)) return closeByRelay(conn, 4001);
+    if (!admit(room, hash)) return closeByRelay(conn, room.paused.has(hash) ? 4003 : 4001);
     const leg = {
       id: randomBytes(16).toString('hex'),
       hash,
@@ -338,7 +359,7 @@ export async function createRelay({
       finish(conn, passedOnCode(code));
       room.connections.delete(conn);
       logCounts(room);
-      if (room.connections.size === 0) rooms.delete(room.id);
+      dropIfEmpty(room);
     });
 
     if (role === 'consumer') {
@@ -405,6 +426,7 @@ export async function createRelay({
 
   async function close() {
     for (const room of rooms.values()) {
+      room.cancelPausedDeadline();
       for (const conn of room.connections) {
         conn.cancelDeadline();
         conn.cancelStallCheck();

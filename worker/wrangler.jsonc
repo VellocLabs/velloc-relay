@@ -14,7 +14,8 @@
 
   // One object per room, addressed by the room in the path. The class is
   // declared with the SQLite storage backend, which the platform requires
-  // for a new class; the relay stores nothing in it but one alarm per room.
+  // for a new class; the relay stores nothing in it but one alarm and the
+  // paused knock value hashes of a room.
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
   },
@@ -33,6 +34,7 @@
     "PENDING_CONSUMERS_PER_ROOM": 16,
     "FIRST_MESSAGE_MS": 5000,
     "CLAIM_MS": 10000,
+    "PAUSED_KEEP_MS": 604800000,
     "FORWARDED_MESSAGE_BYTES": 33554432,
     "RELAY_MESSAGE_BYTES": 16384,
     // Not in PROTOCOL.md: how much may wait to be sent to one side of a pair

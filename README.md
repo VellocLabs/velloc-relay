@@ -12,8 +12,9 @@ between them.
 The relay is deliberately small, and public so that what it can and cannot
 see can be checked:
 
-- It has no accounts and keeps nothing about a room once its connections are
-  gone.
+- It has no accounts. Once the connections of a room are gone it keeps nothing
+  about it but the hashes of the secrets the sharer has paused, for at most 7
+  days after the sharer was last connected.
 - It holds no provider credentials and no keys of either client.
 - Everything it forwards is encrypted end to end between the two clients. It
   cannot read a request or a reply, and it cannot answer in a client's place.

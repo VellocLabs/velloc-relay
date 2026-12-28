@@ -9,6 +9,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   pendingConsumersPerRoom: 16,
   firstMessageMs: 5_000,
   claimMs: 10_000,
+  pausedKeepMs: 7 * 24 * 60 * 60 * 1000,
   forwardedMessageBytes: 32 * 1024 * 1024,
   relayMessageBytes: 16 * 1024,
 });

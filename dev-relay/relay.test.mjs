@@ -1,10 +1,12 @@
 // Tests of the development relay for what the protocol cases do not reach:
 // its settings and how it protects itself.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import net from 'node:net';
 import { test } from 'node:test';
 
-import { scene } from '../protocol-tests/lib/harness.mjs';
+import { newKnock, newRoom, scene, sleep } from '../protocol-tests/lib/harness.mjs';
 import { DEFAULT_LIMITS, resolveLimits } from './limits.mjs';
 import { createRelay } from './relay.mjs';
 
@@ -42,6 +44,18 @@ test('limits default to PROTOCOL.md section 7 and reject what is not a limit', (
   for (const value of [0, -1, 1.5, '5', null, Infinity]) {
     assert.throws(() => resolveLimits({ claimMs: value }), /positive integer/);
   }
+});
+
+test('a limit longer than one timer can wait does not end early', async (t) => {
+  await relayFor(t, { limits: { pausedKeepMs: 2 ** 32 } });
+  const s = scene(t);
+  const room = newRoom();
+  const paused = newKnock();
+  const control = await s.control(room, [], 'control', [paused]);
+  control.close(1000);
+  await control.expectClose(1000);
+  await sleep(100);
+  await s.refusePaused(room, paused);
 });
 
 test('a forwarded-message limit below the relay-message limit is enforced', async (t) => {
@@ -122,4 +136,24 @@ test('close resolves while clients of every kind are still connected', async (t)
   await new Promise((resolve) => idle.once('connect', resolve));
   await relay.close();
   await control.expectClose(1006);
+});
+
+test('a relay that still keeps paused knock values lets its process end after close', async () => {
+  const script = `
+    import { newKnock, newRoom, scene } from './protocol-tests/lib/harness.mjs';
+    import { createRelay } from './dev-relay/relay.mjs';
+    const relay = await createRelay({ port: 0 });
+    process.env.RELAY_URL = relay.url;
+    const s = scene({ after() {} });
+    const control = await s.control(newRoom(), [], 'control', [newKnock()]);
+    control.close(1000);
+    await control.expectClose(1000);
+    await relay.close();`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: new URL('..', import.meta.url),
+    stdio: ['ignore', 'ignore', 'inherit'],
+    timeout: 10_000,
+  });
+  const [code, signal] = await once(child, 'exit');
+  assert.deepEqual({ code, signal }, { code: 0, signal: null });
 });
