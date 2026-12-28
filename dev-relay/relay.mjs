@@ -51,6 +51,8 @@ function passedOnCode(code) {
 //   limits  overrides for the limits of PROTOCOL.md section 7 (see limits.mjs).
 //   stallMs how long a side of a pair may take nothing of what is forwarded
 //           to it before the relay drops it.
+//   country the country every consumer that asks is told it connects from; its
+//           address is the one it has here. Null tells no country.
 //   log     called with one line of text per event. A line holds at most the
 //           first 8 characters of a room, connection counts and byte counts.
 //
@@ -61,6 +63,7 @@ export async function createRelay({
   host = '127.0.0.1',
   limits: given,
   stallMs = 30_000,
+  country = null,
   log = () => {},
 } = {}) {
   const limits = resolveLimits(given);
@@ -234,9 +237,9 @@ export async function createRelay({
     const message = relayMessage(conn, data, isBinary);
     if (!message) return;
     // Between `knock` and `paired` a consumer may send nothing.
-    const value = first ? readKnock(message) : null;
-    if (!value) return closeByRelay(conn, 1002);
-    const hash = sha256(value).toString('base64url');
+    const knock = first ? readKnock(message) : null;
+    if (!knock) return closeByRelay(conn, 1002);
+    const hash = sha256(knock.value).toString('base64url');
     if (!admit(room, hash)) return closeByRelay(conn, room.paused.has(hash) ? 4003 : 4001);
     const leg = {
       id: randomBytes(16).toString('hex'),
@@ -249,6 +252,7 @@ export async function createRelay({
     };
     room.legs.set(leg.id, leg);
     conn.leg = leg;
+    conn.asksWhere = knock.where;
     sendMessage(room.control, { t: 'open', leg: leg.id, knock: hash });
   }
 
@@ -269,7 +273,8 @@ export async function createRelay({
     conn.leg = leg;
     conn.peer = leg.consumer;
     leg.consumer.peer = conn;
-    sendMessage(leg.consumer, { t: 'paired' });
+    const where = { ip: leg.consumer.ip, ...(country && { country }) };
+    sendMessage(leg.consumer, { t: 'paired', ...(leg.consumer.asksWhere && { where }) });
     sendMessage(conn, { t: 'paired' });
   }
 
@@ -316,13 +321,16 @@ export async function createRelay({
 
   const handlers = { control: onControlMessage, consumer: onConsumerMessage, leg: onLegMessage };
 
-  function accept(ws, roomId, role, legId) {
+  function accept(ws, roomId, role, legId, ip) {
     const room = roomFor(roomId);
     const conn = {
       ws,
       room,
       role,
       legId,
+      ip,
+      // Whether this consumer asked where it connects from.
+      asksWhere: false,
       authenticated: false,
       ended: false,
       // Cancels the deadline for the first message, once one is set.
@@ -405,7 +413,7 @@ export async function createRelay({
     const [, roomId, control, legId, consumer] = route;
     const role = control ? 'control' : consumer ? 'consumer' : 'leg';
     const sockets = control ? controlSockets : forwardingSockets;
-    sockets.handleUpgrade(request, socket, head, (ws) => accept(ws, roomId, role, legId));
+    sockets.handleUpgrade(request, socket, head, (ws) => accept(ws, roomId, role, legId, request.socket.remoteAddress));
   });
 
   // An upgrade request to a route that is not a valid WebSocket handshake.

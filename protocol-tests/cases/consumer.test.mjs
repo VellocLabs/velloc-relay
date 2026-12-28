@@ -27,6 +27,35 @@ describe('3 consumer connection', { concurrency: true }, () => {
     await control.expectNothing();
   });
 
+  test('3.2, 3.5: a consumer that asks is told where it connects from; the sharer is not', async (t) => {
+    const s = scene(t);
+    const { room, knock, control } = await s.room();
+    const consumer = await s.connect(paths.consumer(room), 'consumer that asks');
+    await consumer.sendJson({ t: 'knock', value: knock.value, where: true });
+    const open = await control.json();
+    assert.deepEqual(Object.keys(open).sort(), ['knock', 'leg', 't'], 'fields of open');
+    const leg = await s.claim(room, open.leg);
+    const { t: type, where, ...rest } = await consumer.json();
+    assert.equal(type, 'paired');
+    assert.deepEqual(rest, {});
+    assert.equal(typeof where, 'object');
+    for (const [key, value] of Object.entries(where)) {
+      assert.ok(['ip', 'country'].includes(key), key);
+      assert.equal(typeof value, 'string');
+    }
+    await leg.expectJson({ t: 'paired' });
+  });
+
+  for (const where of [false, null, 'yes', {}]) {
+    test(`3.2: a knock with where ${JSON.stringify(where)} is closed 1002`, async (t) => {
+      const s = scene(t);
+      const { room, knock } = await s.room();
+      const consumer = await s.connect(paths.consumer(room), 'consumer');
+      await consumer.sendJson({ t: 'knock', value: knock.value, where });
+      await consumer.expectClose(1002);
+    });
+  }
+
   test('3.3: a room that does not exist refuses with 4001', async (t) => {
     const s = scene(t);
     await s.refuse(newRoom(), newKnock());

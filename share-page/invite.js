@@ -9,6 +9,8 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 
 const BODY_FIELDS = ['r', 'i', 'k', 'f', 'c', 's'];
 const SNAPSHOT_FIELDS = ['n', 'm', 'mc', 'a', 'u', 'e', 'p', 'ap'];
+// `w`, what the sharer asks for, is there only when they ask for something.
+const ASKS = ['system', 'device', 'country', 'ip'];
 const MAX_TIME = 2 ** 40;
 
 // Control characters, line and paragraph separators, direction marks, and
@@ -112,7 +114,7 @@ function isBody(value) {
 
 function isSnapshot(value) {
   return (
-    hasFields(value, SNAPSHOT_FIELDS) &&
+    (hasFields(value, SNAPSHOT_FIELDS) || (hasFields(value, [...SNAPSHOT_FIELDS, 'w']) && isAsks(value.w))) &&
     isName(value.n, 40) &&
     Array.isArray(value.m) &&
     value.m.length <= 8 &&
@@ -124,6 +126,11 @@ function isSnapshot(value) {
     isInteger(value.p, 1, 8) &&
     typeof value.ap === 'boolean'
   );
+}
+
+/** Whether a value lists one or more of the things that can be asked for, once each and in their order. */
+function isAsks(value) {
+  return Array.isArray(value) && value.length > 0 && JSON.stringify(value) === JSON.stringify(ASKS.filter((ask) => value.includes(ask)));
 }
 
 /** Whether a value is an object with exactly these fields in this order. */

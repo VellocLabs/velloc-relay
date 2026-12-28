@@ -57,6 +57,17 @@ ok('followed by a letter outside ASCII', `${invite}é`, plain);
 not('incomplete', 'followed at once by letters', `${invite}and more`);
 not('incomplete', 'followed at once by a digit other than 0', `${invite}1`);
 
+// What the sharer asks for.
+okSnapshot('asks for the system', { w: ['system'] });
+okSnapshot('asks for everything', { w: ['system', 'device', 'country', 'ip'] });
+okSnapshot('asks for some of it', { w: ['device', 'ip'] });
+badSnapshot('an empty list of what is asked for', { w: [] });
+badSnapshot('asked for in another order', { w: ['device', 'system'] });
+badSnapshot('asked for twice', { w: ['system', 'system'] });
+badSnapshot('asks for something unknown', { w: ['system', 'photos'] });
+badSnapshot('asks with a text', { w: 'system' });
+badSnapshot('asks with null', { w: null });
+
 // The prefix.
 not('notAnInvite', 'empty text', '');
 not('notAnInvite', 'text without a prefix', 'https://share.velloc.app/s');

@@ -117,6 +117,7 @@ made the invite, and Velloc checks the real values when the invite is redeemed.
 | `e` | integer, `0` or `u` to 2^40 | when sharing ends, Unix seconds; `0` means no end date |
 | `p` | integer, 1 to 8 | places: how many people can use this invite |
 | `ap` | boolean | whether the sharer approves each person after they join |
+| `w` | array of 1 to 4 strings, optional | what the sharer asks each person for: some of `system`, `device`, `country`, `ip`, in this order and once each. Left out when they ask for nothing |
 
 Strings are plain text and a reader never treats them as markup. Lengths
 count Unicode code points; no normalisation is applied. A string is rejected
