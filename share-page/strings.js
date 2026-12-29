@@ -1,8 +1,8 @@
 // Every text the scripts show. A text that holds a name or a link is a
 // function that takes the element for it and returns the pieces in order.
 
-/** The newest stable installer. */
-export const INSTALLER_URL = 'https://velloc.app/client-download/VellocSetup.exe';
+/** The newest beta installer: shared models are offered on the beta channel only. */
+export const INSTALLER_URL = 'https://velloc.app/client-download/VellocSetup-beta.exe';
 /** Every version, for every system. */
 export const DOWNLOADS_URL = 'https://velloc.app/download/';
 
@@ -49,9 +49,10 @@ export const strings = {
   asksValue: (asks) => asks.map((ask) => ASKS[ask]).join(', '),
 
   open: 'Open in Velloc',
-  nothingHappens: 'Nothing happens? Copy the link and open it in a regular browser.',
+  nothingHappens:
+    'Nothing happens? This button needs Velloc 1.155.3.76 or newer and a regular browser. In an older Velloc, copy the link and paste it.',
   noVelloc: "Don't have Velloc yet?",
-  installer: 'Download Velloc for Windows',
+  installer: 'Download Velloc Beta for Windows',
   downloads: 'Other versions and systems (opens in a new tab)',
   phone: 'Velloc runs on a computer. Open this link there.',
 

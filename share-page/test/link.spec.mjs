@@ -22,7 +22,6 @@ test('the fragment leaves the address bar and nothing else does', async ({ page,
   const length = await page.evaluate(() => history.length);
   await load(inviteWith(), '/s?from=chat');
   expect(page.url()).toBe(`${baseURL}/s?from=chat`);
-  expect(await page.evaluate(() => history.state)).toBeNull();
   expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(length + 1);
 });
 
@@ -113,18 +112,35 @@ test('a browser that refuses to open the link changes nothing on the page', asyn
   expect(await page.locator('main').innerHTML()).toBe(before);
 });
 
-test('reloading or coming back does not try again', async ({ page, load, opened }) => {
-  await load(inviteWith());
+test('reloading or coming back shows the invite again and does not open it again', async ({ page, load, opened, baseURL }) => {
+  await clipboard(page);
+  const fragment = inviteWith({ n: 'Mira' });
+  await load(fragment);
   await expect.poll(() => opened.length).toBe(1);
 
   await page.reload();
-  await expect(page.getByRole('heading')).toHaveText('There is no invite on this page');
+  await expect(page.getByRole('heading')).toHaveText('Mira is sharing AI models with you');
+  expect(page.url()).toBe(`${baseURL}/s`);
 
   await page.goto('/icon.svg');
   await page.goBack();
-  await expect(page.getByRole('heading')).toHaveText('There is no invite on this page');
+  await expect(page.getByRole('heading')).toHaveText('Mira is sharing AI models with you');
   await settle(page);
   expect(opened).toHaveLength(1);
+
+  await page.reload();
+  await copy(page).click();
+  await expect(page.getByRole('status')).toHaveText('Link copied.');
+  expect(await page.evaluate(() => window.copies)).toEqual([`${baseURL}/s#${fragment}`]);
+  await page.getByRole('button', { name: 'Open in Velloc' }).click();
+  await expect.poll(() => opened.length).toBe(2);
+  expect(opened[1].url).toBe(`velloc://share/#${fragment}`);
+});
+
+test('the bare address in the same tab shows no invite', async ({ page, load }) => {
+  await load(inviteWith());
+  await page.goto('/');
+  await expect(page.getByRole('heading')).toHaveText('There is no invite on this page');
 });
 
 test('a link pasted into the address bar of the same tab is read', async ({ page, load, opened, baseURL }) => {
@@ -135,6 +151,8 @@ test('a link pasted into the address bar of the same tab is read', async ({ page
     expect(page.url()).toBe(`${baseURL}/s`);
     await expect.poll(() => opened.length).toBe(i + 1);
   }
+  await page.reload();
+  await expect(page.getByRole('heading')).toHaveText('Tomas is sharing AI models with you');
 });
 
 test('the page stays when the browser knows no program for the link', async ({ page, load }) => {

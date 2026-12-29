@@ -4,7 +4,7 @@ import { expect, inSeconds, inviteWith, settle, test } from './fixtures.mjs';
 const OPEN = 'Open in Velloc';
 const COPY = 'Copy link';
 const NO_VELLOC = "Don't have Velloc yet?";
-const INSTALLER = 'Download Velloc for Windows';
+const INSTALLER = 'Download Velloc Beta for Windows';
 const DOWNLOADS = 'Other versions and systems (opens in a new tab)';
 const UNCHECKED = 'This is what the invite says about itself. It has not been checked.';
 const HINT = 'In Velloc, paste it where you are asked for an invite link.';
@@ -34,7 +34,7 @@ test('normal: shows the invite and every way to use it', async ({ page, load }) 
     'Places',
     '3 people can use this invite',
     OPEN,
-    'Nothing happens? Copy the link and open it in a regular browser.',
+    'Nothing happens? This button needs Velloc 1.155.3.76 or newer and a regular browser. In an older Velloc, copy the link and paste it.',
     NO_VELLOC,
     INSTALLER,
     DOWNLOADS,
@@ -43,7 +43,7 @@ test('normal: shows the invite and every way to use it', async ({ page, load }) 
   ]);
   expect(await controls(page)).toEqual([OPEN, INSTALLER, DOWNLOADS, COPY]);
   const installer = page.getByRole('link', { name: INSTALLER });
-  await expect(installer).toHaveAttribute('href', 'https://velloc.app/client-download/VellocSetup.exe');
+  await expect(installer).toHaveAttribute('href', 'https://velloc.app/client-download/VellocSetup-beta.exe');
   await expect(installer).not.toHaveAttribute('target');
   const downloads = page.getByRole('link', { name: DOWNLOADS });
   await expect(downloads).toHaveAttribute('href', 'https://velloc.app/download/');

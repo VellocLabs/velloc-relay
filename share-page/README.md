@@ -4,13 +4,13 @@ The static page an invite link opens. [docs/invite-link.md](../docs/invite-link.
 specifies the link, the code in it and, in section 4, this page.
 
 The page reads the invite in the browser. The code is in the fragment of the
-link, which a browser sends to no server, and the page keeps it in memory
-only.
+link, which a browser sends to no server. The page keeps it in memory and in
+the history entry of its tab, so that a reload shows the invite again.
 
 | File | What |
 | --- | --- |
 | `index.html`, `style.css`, `icon.svg` | The page. The only texts here are the title and what is shown when the scripts do not run. |
-| `main.js` | What happens on load: read the fragment, clear it, show a state, try to open Velloc. |
+| `main.js` | What happens on load: read the fragment, take it out of the address, show a state, try to open Velloc. |
 | `invite.js` | The reader for invite codes. No DOM. |
 | `view.js` | What each state shows. |
 | `strings.js` | Every text the scripts show, and the addresses of the installer and the download page. |

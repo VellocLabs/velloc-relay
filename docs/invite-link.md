@@ -143,8 +143,11 @@ On load, with script:
 
 1. Read the fragment and parse the code (section 2).
 2. Remove the fragment from the address bar (`history.replaceState`), keeping
-   the code in memory for the buttons. This lowers the chance of the code
-   staying in browser history; it does not guarantee it.
+   the code in memory for the buttons and in the state of this history entry.
+   A page that is loaded without a fragment reads it from there, so a reload,
+   or coming back, shows the invite again. The address in the browser's
+   history holds no code; a browser that restores its tabs may keep the state
+   on disk as long as the tab.
 3. Show the page for the state (below). Everything is shown at once: a web
    page cannot know whether Velloc is installed, so there is no "installed"
    branch and no "opening…" screen. The states are tried in this order: no
@@ -154,7 +157,8 @@ On load, with script:
    browser's question never covers an empty page. The attempt is a top-level
    navigation (`location.assign`) inside `try`/`catch`; the page says nothing
    about a failure, though a browser may show a message of its own. Once per
-   page load, not again when the page is restored or navigated back to. In a
+   arrival of a link, not again when the page is reloaded, restored or navigated
+   back to: there the button opens it. In a
    tab that is not visible the attempt waits until it is.
 
 `<code>` in the opened link is the code as section 2 reads it, without what
@@ -173,9 +177,9 @@ desktop). When in doubt it is a phone: no open attempt.
 
 | State | Shown |
 | --- | --- |
-| normal | Who is sharing and what (names, model count, allowance, use-by date, places, and what the sharer asks each person for if `w` is there), an **Open in Velloc** button, how to get Velloc (the newest stable installer for Windows, and the download page with every version), a **Copy link** button with one line on where to paste it in Velloc, and a line for when nothing happens: copy the link and open it in a regular browser. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
+| normal | Who is sharing and what (names, model count, allowance, use-by date, places, and what the sharer asks each person for if `w` is there), an **Open in Velloc** button, how to get Velloc (the newest beta installer for Windows, since shared models are offered on the beta channel only, and the download page with every version), a **Copy link** button with one line on where to paste it in Velloc, and a line for when nothing happens: the button needs Velloc 1.155.3.76 or newer, the first that opens such links, and a regular browser; in an older Velloc, copy the link and paste it. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
 | unreadable | The link is not a complete invite; ask the sender for it again. No open attempt, no buttons that act on a code. This covers `notAnInvite`, `incomplete` and `invalid`. |
-| no code | The page was loaded without a fragment (reloaded, restored, or the bare address): open the link from the message again. Nothing else. |
+| no code | The page was loaded without a fragment and its history entry holds none (the bare address): open the link from the message again. Nothing else. |
 | newer version | This invite was made by a newer Velloc; update Velloc. **Copy link** stays, with its line. |
 | expired | Who it was from, and that it can no longer be used; ask them for a new one. No open attempt, no **Open in Velloc**. **Copy link** stays, with its line, because the page judges by this device's clock, which may be wrong. |
 | phone | The normal content without the open attempt, without **Open in Velloc** and without the line for when nothing happens and without the installer: Velloc runs on a computer, so open this link there. **Copy link** stays, with its line. |
@@ -195,15 +199,15 @@ again. The hash in section 2 is available to a page only over `https`.
   been checked.
 - **Copy link** copies the full `https://` link from memory: the address the
   page was loaded with, unchanged.
-- The link to the download page opens in a new tab. Coming back to a page that
-  was left loads it without its code. The installer's address answers with a
-  file, which leaves the page where it is.
+- The link to the download page opens in a new tab, so the invite stays on
+  screen. The installer's address answers with a file, which leaves the page
+  where it is.
 - No third-party resource of any kind: no analytics, fonts, images, styles or
   scripts from another origin. All script and style are files of the page's
   own origin; no inline script.
 - No service worker, no storage (cookies, `localStorage`, IndexedDB), and no
-  request that carries the code. The code exists only in the fragment and in
-  the page's memory.
+  request that carries the code. The code exists only in the fragment, in the
+  page's memory and in the state of the tab's history entry.
 - Response headers on every response:
   - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   - `Referrer-Policy: no-referrer`

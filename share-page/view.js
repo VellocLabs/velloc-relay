@@ -74,8 +74,7 @@ function details(snapshot) {
 
 /** Where to get Velloc: `first`, which this device can use at once, then the page with all of it. */
 function downloads(...first) {
-  // In a new tab, because coming back to this one would load it without its
-  // code.
+  // In a new tab, so the invite stays on screen.
   const all = link(strings.downloads, DOWNLOADS_URL);
   all.target = '_blank';
   const list = element('ul', ...[...first, all].map((each) => element('li', each)));
