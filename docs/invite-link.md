@@ -179,11 +179,11 @@ Every state begins with the mark and the name of the product.
 
 | State | Shown |
 | --- | --- |
-| normal | Who is sharing, what Velloc is and what the invite is for; the models, the daily allowance, the day to accept by, and what the sharer asks each person for if `w` is there. Then two ways side by side. For those who have Velloc: an **Open in Velloc** button; a click says that the browser was asked. For those who are new: one download for the system of this computer, three steps, and a link to the download page. Below, folded, **Nothing happened?**: open the link in a regular browser, update Velloc, or use the **Copy invite** button there and start Velloc again. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
+| normal | Who is sharing, what Velloc is and what the invite is for; the models, the daily allowance, the day to accept by, and what the sharer asks each person for if `w` is there. Then two ways side by side. For those who have Velloc: an **Open in Velloc Code** button; a click says that the browser was asked. For those who are new: one download for the system of this computer, three steps, and a link to the download page. Below, folded, **Nothing happened?**: open the link in a regular browser, update Velloc, or use the **Copy invite** button there and start Velloc again. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
 | incomplete | The link is not a complete invite; ask the sender for the whole link. What Velloc is and where to get it. No open attempt, no buttons that act on a code. This covers `notAnInvite`, `incomplete`, `invalid`, and a page that was loaded without a fragment and whose history entry holds none (the bare address). |
 | newer version | This invite was made by a newer Velloc; update Velloc. **Copy invite** stays, because the address no longer holds the code. |
 | expired | Who it was from, the day it had to be accepted by, and to ask them for a new one. What Velloc is and where to get it. No open attempt, no buttons that act on a code. |
-| phone | Who is sharing and what, as in the normal state. Velloc runs on a computer, so open this link there, with **Copy invite** to send it to oneself. No open attempt, no **Open in Velloc**, no download. |
+| phone | Who is sharing and what, as in the normal state. Velloc runs on a computer, so open this link there, with **Copy invite** to send it to oneself. No open attempt, no **Open in Velloc Code**, no download. |
 
 The download is chosen by the user agent: Windows, or Ubuntu for any Linux.
 On a Mac or another system the page says instead that Velloc is not available

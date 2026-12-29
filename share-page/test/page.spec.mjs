@@ -1,18 +1,18 @@
 import { codeFor } from './codes.mjs';
 import { AGENTS, expect, inSeconds, inviteWith, settle, test } from './fixtures.mjs';
 
-const OPEN = 'Open in Velloc';
+const OPEN = 'Open in Velloc Code';
 const COPY = 'Copy invite';
 const WINDOWS = 'Download for Windows';
 const UBUNTU = 'Download for Ubuntu';
 const DOWNLOADS = 'Other versions and systems';
 const HELP = 'Nothing happened?';
-const GET = 'Get Velloc';
-const WHAT = "Velloc is an AI coding agent that runs on your computer. With this invite you can use Mira's models in it, without a key of your own.";
+const GET = 'Get Velloc Code';
+const WHAT = "Velloc Code is an AI coding agent that runs on your computer. With this invite you can use Mira's models in it, without a key of your own.";
 const UNCHECKED = 'This is what the invite says. The name is what the sender typed, so accept invites only from people you know.';
 const PRIVACY =
-  'This page reads the invite in your browser and sends it nowhere. It cannot tell whether the invite is still free. Velloc checks that when you accept.';
-const ABOUT = ['About Velloc', 'Velloc is an AI coding agent that runs on your computer.', GET];
+  'This page reads the invite in your browser and sends it nowhere. It cannot tell whether the invite is still free. Velloc Code checks that when you accept.';
+const ABOUT = ['About Velloc Code', 'Velloc Code is an AI coding agent that runs on your computer.', GET];
 
 test.use({ userAgent: AGENTS.windows });
 
@@ -39,7 +39,7 @@ test('computer: shows the invite and both ways to use it', async ({ page, load }
   await page.clock.setFixedTime('2027-01-04T12:00:00Z');
   await load(inviteWith({ n: 'Mira', m: ['Alder Large', 'Alder Small'], mc: 5, a: 123_456, p: 3, u: Date.UTC(2027, 0, 9, 17, 5) / 1000 }));
   expect(await lines(page)).toEqual([
-    'Velloc',
+    'Velloc Code',
     'M',
     'Mira is sharing AI models with you',
     WHAT,
@@ -50,14 +50,14 @@ test('computer: shows the invite and both ways to use it', async ({ page, load }
     'Accept by',
     'January 9, 2027',
     UNCHECKED,
-    'I have Velloc',
+    'I have Velloc Code',
     OPEN,
-    'Your browser asks first. Nothing is added until you accept in Velloc.',
-    "I'm new to Velloc",
+    'Your browser asks first. Nothing is added until you accept in Velloc Code.',
+    "I'm new to Velloc Code",
     WINDOWS,
     'Download and install it.',
-    'Start Velloc. It shows this invite by itself.',
-    "If it doesn't, come back here and choose Open in Velloc.",
+    'Start Velloc Code. It shows this invite by itself.',
+    "If it doesn't, come back here and choose Open in Velloc Code.",
     DOWNLOADS,
     HELP,
     PRIVACY,
@@ -66,7 +66,7 @@ test('computer: shows the invite and both ways to use it', async ({ page, load }
   const downloads = page.getByRole('link', { name: DOWNLOADS });
   await expect(downloads).toHaveAttribute('href', 'https://velloc.app/download/');
   await expect(downloads).toHaveAttribute('target', '_blank');
-  await expect(page).toHaveTitle('Velloc invite');
+  await expect(page).toHaveTitle('Velloc Code invite');
 });
 
 test('the help is folded and holds the copy button', async ({ page, load }) => {
@@ -75,9 +75,9 @@ test('the help is folded and holds the copy button', async ({ page, load }) => {
   await page.locator('summary').click();
   await expect(page.getByRole('button', { name: COPY })).toBeVisible();
   expect(await page.locator('details li').allTextContents()).toEqual([
-    'Open the link from the message in a regular browser such as Edge or Chrome. Browsers built into chat apps often cannot start Velloc.',
-    'Update Velloc if it is old, then try again.',
-    'Or copy the invite, then close Velloc and start it again. It finds the invite when it starts.',
+    'Open the link from the message in a regular browser such as Edge or Chrome. Browsers built into chat apps often cannot start Velloc Code.',
+    'Update Velloc Code if it is old, then try again.',
+    'Or copy the invite, then close Velloc Code and start it again. It finds the invite when it starts.',
   ]);
 });
 
@@ -100,13 +100,13 @@ for (const [system, [label, address]] of Object.entries(INSTALLERS)) {
 }
 
 for (const [system, title] of [
-  ['mac', 'Velloc is not available for Mac yet'],
-  ['other', 'Velloc is not available for this system'],
+  ['mac', 'Velloc Code is not available for Mac yet'],
+  ['other', 'Velloc Code is not available for this system'],
 ]) {
   test.describe(system, () => {
     test.use({ userAgent: AGENTS[system] });
 
-    test('offers no download and says where Velloc runs', async ({ page, load }) => {
+    test('offers no download and says where Velloc Code runs', async ({ page, load }) => {
       await page.addInitScript(set('maxTouchPoints', 0));
       await load(inviteWith());
       expect(await controls(page)).toEqual([OPEN, DOWNLOADS, HELP]);
@@ -142,7 +142,7 @@ for (const [result, [fragment, path]] of Object.entries(UNREADABLE)) {
   test(`not a complete invite (${result}): asks for the link again`, async ({ page, load, opened }) => {
     await load(fragment, path);
     expect(await lines(page)).toEqual([
-      'Velloc',
+      'Velloc Code',
       'This link is not a complete invite',
       'Part of it is missing. Ask the person who sent it to copy the whole link and send it again.',
       ...ABOUT,
@@ -156,7 +156,7 @@ for (const [result, [fragment, path]] of Object.entries(UNREADABLE)) {
 
 test('newer version: says to update and keeps the invite', async ({ page, load, opened }) => {
   await load('vshare2.abc0');
-  expect(await lines(page)).toEqual(['Velloc', 'This invite was made by a newer Velloc', 'Update Velloc to use it.', COPY]);
+  expect(await lines(page)).toEqual(['Velloc Code', 'This invite was made by a newer Velloc Code', 'Update Velloc Code to use it.', COPY]);
   expect(await controls(page)).toEqual([COPY]);
   await settle(page);
   expect(opened).toEqual([]);
@@ -171,7 +171,7 @@ for (const [reason, changes] of Object.entries(EXPIRED)) {
     await page.clock.setFixedTime('2027-01-04T12:00:00Z');
     await load(inviteWith({ n: 'Mira', ...changes }));
     expect(await lines(page)).toEqual([
-      'Velloc',
+      'Velloc Code',
       'This invite from Mira is out of date',
       'It had to be accepted by January 3, 2027. Ask Mira for a new one.',
       ...ABOUT,
@@ -189,9 +189,9 @@ test.describe('Chinese', () => {
     await page.clock.setFixedTime('2027-01-04T12:00:00Z');
     await load(inviteWith({ n: 'Mira', m: ['Alder Large', 'Alder Small'], mc: 5, a: 50_000, u: Date.UTC(2027, 0, 15, 12) / 1000, w: ['system', 'country'] }));
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
-    await expect(page).toHaveTitle('Velloc 邀请');
+    await expect(page).toHaveTitle('Velloc Code 邀请');
     await expect(page.locator('h1')).toHaveText('Mira 把 AI 模型共享给你用');
-    expect(await controls(page)).toEqual(['在 Velloc 中打开', '下载 Windows 版', '其他版本和系统', '没有反应？']);
+    expect(await controls(page)).toEqual(['在 Velloc Code 中打开', '下载 Windows 版', '其他版本和系统', '没有反应？']);
     expect(await facts(page)).toEqual({
       模型: 'Alder Large、Alder Small，另有 3 个',
       用量: '每天约 $5.00',
@@ -203,7 +203,7 @@ test.describe('Chinese', () => {
   test('the other states are in Chinese', async ({ page, load }) => {
     for (const [fragment, heading] of [
       ['hello', '这条链接不是完整的邀请'],
-      ['vshare2.abc0', '这个邀请来自更新版本的 Velloc'],
+      ['vshare2.abc0', '这个邀请来自更新版本的 Velloc Code'],
       [inviteWith({ n: 'Mira', u: inSeconds(-60) }), 'Mira 的这个邀请已经过期'],
     ]) {
       await page.goto('about:blank');
@@ -214,11 +214,11 @@ test.describe('Chinese', () => {
 });
 
 for (const [languages, title, date] of [
-  [['fr-FR'], 'Velloc invite', 'January 15, 2100'],
-  [['fr-FR', 'zh-TW', 'en-US'], 'Velloc 邀请', '2100年1月15日前'],
-  [['en-GB', 'zh-CN'], 'Velloc invite', '15 January 2100'],
-  [[], 'Velloc invite', 'January 15, 2100'],
-  [['en-US@posix'], 'Velloc invite', 'January 15, 2100'],
+  [['fr-FR'], 'Velloc Code invite', 'January 15, 2100'],
+  [['fr-FR', 'zh-TW', 'en-US'], 'Velloc Code 邀请', '2100年1月15日前'],
+  [['en-GB', 'zh-CN'], 'Velloc Code invite', '15 January 2100'],
+  [[], 'Velloc Code invite', 'January 15, 2100'],
+  [['en-US@posix'], 'Velloc Code invite', 'January 15, 2100'],
 ]) {
   test(`the first language the page has is used (${languages.join(', ') || 'none'})`, async ({ page, load }) => {
     await page.addInitScript(set('languages', languages));
@@ -255,7 +255,7 @@ for (const [device, { userAgent, script }] of Object.entries(PHONES)) {
       const shown = await lines(page);
       expect(shown[2]).toBe('Mira is sharing AI models with you');
       expect(shown.slice(-4)).toEqual([
-        'Velloc runs on a computer',
+        'Velloc Code runs on a computer',
         'Open this link on the computer where you want to use it. You can copy it and send it to yourself.',
         COPY,
         PRIVACY,
