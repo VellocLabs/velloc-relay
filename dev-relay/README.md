@@ -44,6 +44,7 @@ await relay.close();
   set) is dropped, and the pair ends as when that side is cut off.
 - A client that sends heartbeats without reading the answers stops being
   answered once 32 answers wait for it.
+- A closed connection that goes on sending is ignored and not cut off.
 - Before pairing, a consumer or leg connection is read with the size limit of
   a forwarded message, so the relay can hold a message of up to that size
   before it closes the connection `1009` for passing the size of a relay

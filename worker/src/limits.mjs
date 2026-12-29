@@ -1,6 +1,6 @@
 // The settings of the Worker: one environment variable each. They are the
-// limits of PROTOCOL.md section 7 with the defaults of that section, and one
-// limit of the Worker's own. Times are in milliseconds and sizes in bytes.
+// limits of PROTOCOL.md section 7 with the defaults of that section, and three
+// limits of the Worker's own. Times are in milliseconds and sizes in bytes.
 
 // name of the limit -> [environment variable, default]
 const SETTINGS = Object.freeze({
@@ -10,6 +10,9 @@ const SETTINGS = Object.freeze({
   admissionWindowMs: ['ADMISSION_WINDOW_MS', 60_000],
   knocksPerRoom: ['KNOCKS_PER_ROOM', 64],
   pendingConsumersPerRoom: ['PENDING_CONSUMERS_PER_ROOM', 16],
+  pendingHostsPerRoom: ['PENDING_HOSTS_PER_ROOM', 64],
+  messagesPerSecond: ['MESSAGES_PER_SECOND', 200],
+  messageBurst: ['MESSAGE_BURST', 1_000],
   firstMessageMs: ['FIRST_MESSAGE_MS', 5_000],
   claimMs: ['CLAIM_MS', 10_000],
   pausedKeepMs: ['PAUSED_KEEP_MS', 7 * 24 * 60 * 60 * 1000],
@@ -18,6 +21,12 @@ const SETTINGS = Object.freeze({
   // Not in PROTOCOL.md: how much may wait to be sent to one side of a pair
   // before a further message for it ends the pair.
   backlogBytes: ['BACKLOG_BYTES', 32 * 1024 * 1024],
+  // Not in PROTOCOL.md: how much may wait to be sent in the whole room before
+  // no further consumer is admitted.
+  roomBacklogBytes: ['ROOM_BACKLOG_BYTES', 64 * 1024 * 1024],
+  // Not in PROTOCOL.md: the connections, closed ones that the client has not
+  // let go of included, at which the room is reset.
+  connectionsPerRoom: ['CONNECTIONS_PER_ROOM', 1_000],
 });
 
 // The largest WebSocket message the platform delivers to a Durable Object.

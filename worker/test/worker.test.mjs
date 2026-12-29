@@ -50,6 +50,18 @@ test('a consumer that asks is told its address and country as Cloudflare says th
   }
 });
 
+test('a country that Cloudflare does not know, and Tor, are left out', async (t) => {
+  await workerFor(t);
+  const s = scene(t);
+  const { room, knock, control } = await s.room();
+  for (const country of ['XX', 'T1']) {
+    const consumer = await s.connect(paths.consumer(room), 'consumer', { 'CF-Connecting-IP': '203.0.113.7', 'CF-IPCountry': country });
+    await consumer.sendJson({ t: 'knock', value: knock.value, where: true });
+    await s.claim(room, (await control.json()).leg);
+    await consumer.expectJson({ t: 'paired', where: { ip: '203.0.113.7' } });
+  }
+});
+
 test('the largest list of knock values the settings allow fits the attachment', async (t) => {
   await workerFor(t, { KNOCKS_PER_ROOM: 126, ADMISSIONS_PER_KNOCK: 12, LEGS_PER_KNOCK: 12, LEGS_PER_ROOM: 20 });
   const s = scene(t);
@@ -237,4 +249,53 @@ test('a connection that never answers its close counts for nothing and disturbs 
   const leg = await s.claim(room, open.leg);
   await leg.expectJson({ t: 'paired' });
   await waiting[0].expectJson({ t: 'paired' });
+});
+
+test('a closed connection that goes on sending is cut off with its room, which then works again', async (t) => {
+  const worker = await workerFor(t, { FIRST_MESSAGE_MS: 200, MESSAGE_BURST: 50, MESSAGES_PER_SECOND: 1 });
+  const s = scene(t);
+  const { room, knock, control } = await s.room();
+  const { socket, frame } = await silentClient(worker, paths.consumer(room));
+  await frame;
+  const cut = new Promise((resolve) => socket.once('close', resolve));
+  const message = Buffer.from([0x81, 0x81, 0, 0, 0, 0, 0x78]);
+  for (let i = 0; i < 40; i += 1) socket.write(message);
+  await control.expectAlive();
+  for (let i = 0; i < 40; i += 1) socket.write(message);
+  await cut;
+  await control.expectClose(1006);
+  await s.pair(await s.control(room, [knock]), room, knock);
+});
+
+test('a room with too many connections that its clients do not let go of is reset, and then works again', async (t) => {
+  const connections = 10;
+  const worker = await workerFor(t, { FIRST_MESSAGE_MS: 200, CONNECTIONS_PER_ROOM: connections });
+  const s = scene(t);
+  const { room, knock, control } = await s.room();
+  const held = [];
+  t.after(() => held.forEach(({ socket }) => socket.destroy()));
+  while (held.length < connections - 1) held.push(await silentClient(worker, paths.leg(room, newLegId())));
+  await Promise.all(held.map(({ frame }) => frame));
+  await control.expectAlive();
+  assert.deepEqual(await request(paths.consumer(room)), { status: 503, body: '' });
+  await control.expectClose(1006);
+  await s.pair(await s.control(room, [knock]), room, knock);
+});
+
+test('no consumer is admitted while too much waits in the room, also for a connection that is closed', async (t) => {
+  const mebibyte = 1024 * 1024;
+  await workerFor(t, { BACKLOG_BYTES: 4 * mebibyte, ROOM_BACKLOG_BYTES: 2 * mebibyte });
+  const s = scene(t);
+  const { room, knock, control } = await s.room();
+  const pair = await s.pair(control, room, knock);
+  pair.leg.ws.pause();
+  for (let sent = 0; pair.consumer.closed === null && sent < 256; sent += 1) {
+    await pair.consumer.send(Buffer.alloc(mebibyte)).catch(() => {});
+  }
+  await pair.consumer.expectClose(1000);
+  await control.expectJson({ t: 'closed', leg: pair.legId });
+  await s.refuse(room, knock);
+  pair.leg.drop();
+  await sleep(300);
+  await s.admit(control, room, knock);
 });

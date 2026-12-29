@@ -49,12 +49,16 @@ bytes. A variable that is left out keeps its default.
 | `ADMISSIONS_PER_KNOCK`, `ADMISSION_WINDOW_MS` | Admissions per knock value, and the time they are counted over | 10 per 60000 |
 | `KNOCKS_PER_ROOM` | Knock values per room, admitted and paused together | 64 |
 | `PENDING_CONSUMERS_PER_ROOM` | Consumer connections that have not sent their first message, per room | 16 |
+| `PENDING_HOSTS_PER_ROOM` | Control and leg connections that have not sent their first message, per room | 64 |
+| `MESSAGES_PER_SECOND`, `MESSAGE_BURST` | Messages one connection sends: the rate, and how many at once | 200, 1000 |
 | `FIRST_MESSAGE_MS` | Time to send the first message | 5000 |
 | `CLAIM_MS` | Time for the sharer to claim a leg | 10000 |
 | `PAUSED_KEEP_MS` | Time the paused list is kept without a control connection | 604800000 |
 | `FORWARDED_MESSAGE_BYTES` | Size of one forwarded message | 33554432 |
 | `RELAY_MESSAGE_BYTES` | Size of one relay message | 16384 |
 | `BACKLOG_BYTES` | Not in PROTOCOL.md: how much may wait to be sent to one side of a pair before a further message for it ends the pair | 33554432 |
+| `ROOM_BACKLOG_BYTES` | Not in PROTOCOL.md: how much may wait to be sent in the whole room, to closed connections too, before no further consumer is admitted | 67108864 |
+| `CONNECTIONS_PER_ROOM` | Not in PROTOCOL.md: the connections of a room, closed ones the client has not let go of included, at which the room is reset | 1000 |
 
 A value must be a positive integer. The two sizes cannot be over 32 MiB, the
 largest message the platform delivers to an object. `KNOCKS_PER_ROOM` and
@@ -159,7 +163,8 @@ itself, so the tests read the file a deploy reads. `npm test` runs:
 2. [test/](test/): the settings, the default limits, the largest settings an
    attachment allows, deadlines that pass with no other event in the room,
    paused knock values of a room that has left memory, a side of a pair that
-   takes nothing, and connections that never answer their close.
+   takes nothing, and connections that never answer their close or go on
+   sending after it.
 
 ## Beyond the protocol
 
@@ -167,7 +172,10 @@ itself, so the tests read the file a deploy reads. `npm test` runs:
   cannot be reached) is answered `503` with an empty body.
 - The runtime reads a whole message of up to 32 MiB before the object sees it,
   so a connection can make the relay read that much before it is closed
-  `1009` for passing a smaller limit.
+  `1009` for passing a smaller limit. Nothing in the Worker can prevent it.
+  A few connections that each send such a message at the same time, paired or
+  not, can pass the memory the platform gives an object, which resets it and
+  drops the room's connections.
 - The object forwards a message when it arrives and cannot make a sender
   wait: what the other side has not taken yet waits in the runtime, in the
   object's memory. When a message arrives for a side that already has more
@@ -176,14 +184,26 @@ itself, so the tests read the file a deploy reads. `npm test` runs:
   its sender therefore fails once that much is waiting. Each side of each leg
   can hold up to `BACKLOG_BYTES` and one more message, so with the default
   sizes a few stalled legs can pass the memory the platform gives an object,
-  which resets it and drops the room's connections; lower
-  `FORWARDED_MESSAGE_BYTES` and `BACKLOG_BYTES` to rule that out.
+  which resets it and drops the room's connections. Lower
+  `FORWARDED_MESSAGE_BYTES` and `BACKLOG_BYTES` make that less likely.
+  What waits for a side that was closed stays until its client reads it or
+  goes, so no consumer is admitted while more than `ROOM_BACKLOG_BYTES` waits
+  in the room.
 - A connection the relay has closed stays with the object until the client
   answers the close or disconnects. It counts toward no limit of the protocol
   and what it sends is ignored, but it still takes one of the 32,768
   connections an object may have, and each message it sends still wakes the
-  object. The Worker has no way to drop it. This is why the limit on
-  connections per source address has to bound how many are open at a time.
+  object. The Worker cannot drop one connection, only all of a room: it resets
+  the room when a closed connection sends more than another `MESSAGE_BURST`
+  messages, and when a connection arrives that would be over
+  `CONNECTIONS_PER_ROOM`, which is answered `503`. Clients dial again by
+  themselves, but an answer that is running is cut off. Paused knock values
+  stay.
+- These limits bound a connection and a room. Anybody can open rooms of their
+  own, so they do not bound what one person can make the account pay for or
+  use up; that takes a limit per source address in front of the Worker, best
+  on the connections open at a time, and a plan whose daily allowance is not
+  shared by everybody.
 - In the local runtime, a connection the relay closes before the client has
   sent any message completes the closing handshake but is left for the client
   to disconnect. Whether the platform does the same is not known.

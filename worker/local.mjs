@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { settingName } from './src/limits.mjs';
 
 const require = createRequire(import.meta.url);
+// The bundler as a program: on Windows its script cannot be started.
+const esbuild = process.platform === 'win32' ? '@esbuild/win32-x64/esbuild.exe' : 'esbuild/bin/esbuild';
 const here = fileURLToPath(new URL('.', import.meta.url));
 
 // Removes the comments of JSON with comments.
@@ -71,7 +73,7 @@ export async function startWorker({ vars = {}, port = 0, forgetful = false, log 
       {
         cwd: here,
         stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
-        env: { ...process.env, WORKERD_ESBUILD: require.resolve('esbuild/bin/esbuild') },
+        env: { ...process.env, WORKERD_ESBUILD: require.resolve(esbuild) },
       },
     );
     const output = [];

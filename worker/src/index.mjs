@@ -22,8 +22,10 @@ export default {
     }
     try {
       return await env.ROOMS.get(env.ROOMS.idFromName(route.room)).fetch(request);
-    } catch {
-      console.error(`room ${route.room.slice(0, 8)}: unavailable`);
+    } catch (error) {
+      // The path, which holds the whole room, is not in it.
+      const why = String(error).replaceAll(route.room, route.room.slice(0, 8));
+      console.error(`room ${route.room.slice(0, 8)}: unavailable, ${why}`);
       return unavailable();
     }
   },

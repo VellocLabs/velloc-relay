@@ -53,6 +53,10 @@ const PAUSED = 'paused';
 // readyState of a WebSocket that has not begun to close.
 const OPEN = 1;
 
+// The country of a request that comes from a known one: not XX, which stands
+// for an unknown one, nor T1, which stands for Tor.
+const COUNTRY = /^(?!XX)[A-Z]{2}$/;
+
 // The code given to the other side of a pair when one side closes with `code`.
 function passedOnCode(code) {
   return code === 1000 || (code >= 4410 && code <= 4499) ? code : 1000;
@@ -62,7 +66,7 @@ function passedOnCode(code) {
 function whereOf(request) {
   const ip = request.headers.get('CF-Connecting-IP');
   const country = request.cf?.country ?? request.headers.get('CF-IPCountry');
-  return { ...(ip && { ip }), ...(country && { country }) };
+  return { ...(ip && { ip }), ...(COUNTRY.test(country) && { country }) };
 }
 
 // What the object holds in memory between events. All of it can be rebuilt
@@ -105,6 +109,10 @@ export class Room extends DurableObject {
   #memory = emptyMemory();
   // Settles when the events that have arrived so far are done.
   #tail = Promise.resolve();
+  // WebSocket -> { left, at }: the messages a connection may still send at
+  // once, as of a time. It needs no other place: an object that has been idle
+  // long enough to leave memory would find every one full again.
+  #allowances = new WeakMap();
   // Whether a connection has ended during the event being handled.
   #left = false;
   // Whether an authenticated control connection has ended during it.
@@ -385,6 +393,7 @@ export class Room extends DurableObject {
     delete state.knocks;
     delete state.admitted;
     delete state.knock;
+    delete state.where;
     this.#save(ws, state);
     memory.states.delete(ws);
     memory.ended.set(ws, state);
@@ -444,10 +453,43 @@ export class Room extends DurableObject {
     return peer;
   }
 
-  // Section 1: a new connection. It gets its deadline for the first message;
-  // a consumer over the limit of those that have sent none is closed at once.
+  // Drops every connection of the room and what the object holds in memory;
+  // the stored record stays. It is the only way to be rid of a connection
+  // whose client does not answer its close. The clients dial again.
+  #reset(state, why) {
+    console.log(`room ${String(state.room ?? '').slice(0, 8)}: reset, ${why}`);
+    this.ctx.abort(why);
+  }
+
+  // Section 7: takes one message from the allowance of a connection. Returns
+  // whether there was one left.
+  #spend(ws, now) {
+    const { messagesPerSecond, messageBurst } = this.#limits;
+    const was = this.#allowances.get(ws) ?? { left: messageBurst, at: now };
+    const left = Math.min(messageBurst, was.left + ((now - was.at) / 1000) * messagesPerSecond) - 1;
+    this.#allowances.set(ws, { left: Math.max(left, 0), at: now });
+    return left >= 0;
+  }
+
+  // Section 7: makes room for a new connection among those of its kind, the
+  // consumers or the sharer's, that have not sent a first message, by closing
+  // the oldest.
+  #makeRoom(role) {
+    const [tags, most] =
+      role === 'consumer' ? [['consumer'], this.#limits.pendingConsumersPerRoom] : [['control', 'host'], this.#limits.pendingHostsPerRoom];
+    const silent = tags
+      .flatMap((tag) => this.ctx.getWebSockets(tag))
+      .map((ws) => ({ ws, state: this.#state(ws) }))
+      .filter(({ state }) => state.stage === 'new')
+      .sort((one, other) => one.state.due - other.state.due);
+    for (const { ws, state } of silent.slice(0, Math.max(0, silent.length - most + 1))) this.#close(ws, state, 4001);
+  }
+
+  // Section 1: a new connection. It gets its deadline for the first message.
   #accept(ws, { room, role, leg }, now, where) {
     const state = { role, room, stage: 'new' };
+    if (this.ctx.getWebSockets().length >= this.#limits.connectionsPerRoom) this.#reset(state, 'too many connections');
+    this.#makeRoom(role);
     let tags = ['control'];
     if (role === 'consumer') {
       // The id is minted here so that it can be a tag, which is fixed when
@@ -459,30 +501,27 @@ export class Room extends DurableObject {
       state.leg = leg;
       tags = ['host', `leg:${leg}`];
     }
-    let pending = 0;
-    if (role === 'consumer') {
-      for (const other of this.ctx.getWebSockets('consumer')) {
-        if (this.#state(other).stage === 'new') pending += 1;
-      }
-    }
     this.ctx.acceptWebSocket(ws, tags);
-    if (pending >= this.#limits.pendingConsumersPerRoom) {
-      state.stage = 'ended';
-      this.#save(ws, state);
-      this.#memory.ended.set(ws, state);
-      this.#left = true;
-      ws.close(4001);
-    } else {
-      this.#memory.states.set(ws, state);
-      this.#setDue(state, this.#deadline(now, this.#limits.firstMessageMs));
-      this.#save(ws, state);
-    }
+    this.#memory.states.set(ws, state);
+    this.#setDue(state, this.#deadline(now, this.#limits.firstMessageMs));
+    this.#save(ws, state);
     this.#log(state);
   }
 
   #message(ws, message, now) {
     const state = this.#state(ws);
-    if (state.stage === 'ended') return undefined;
+    const within = this.#spend(ws, now);
+    if (state.stage === 'ended') {
+      // Each message of a closed connection still wakes the object.
+      if (!within) this.#reset(state, 'a closed connection goes on sending');
+      return undefined;
+    }
+    if (!within) {
+      // What is on its way when the close reaches the client has an
+      // allowance of its own.
+      this.#allowances.delete(ws);
+      return this.#close(ws, state, 4004);
+    }
     // The runtime answers the heartbeat before it gets here; one that does
     // get here is answered the same way and goes no further.
     if (message === 'ping') return this.#send(ws, 'pong');
@@ -590,6 +629,11 @@ export class Room extends DurableObject {
       if (its.knock === hash) legsForHash += 1;
     }
     if (legs >= limits.legsPerRoom || legsForHash >= limits.legsPerKnock) return false;
+    // What waits for a closed connection takes memory until its client reads
+    // it or goes.
+    let backlog = 0;
+    for (const ws of this.ctx.getWebSockets()) backlog += ws.bufferedAmount;
+    if (backlog > limits.roomBacklogBytes) return false;
     // A place is free if it was never used or its admission has left the
     // window, so a free place means fewer admissions than the limit.
     const per = limits.admissionsPerKnock;

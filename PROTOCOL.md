@@ -216,6 +216,8 @@ first: section 2 depends on a room having exactly one control connection.
 | Admissions per knock value | 10 per minute |
 | Knock values per room, admitted and paused together | 64 |
 | Consumer connections that have not sent their first message, per room | 16 |
+| Control and leg connections that have not sent their first message, per room | 64 |
+| Messages one connection sends, heartbeats aside | 200 per second, 1000 at once |
 | Time to send the first message | 5 s |
 | Time for the sharer to claim a leg | 10 s |
 | Time the paused list is kept without a control connection | 7 days |
@@ -223,9 +225,15 @@ first: section 2 depends on a room having exactly one control connection.
 | Size of one relay message | 16 KiB |
 
 - A message over a size limit closes the connection it arrived on with `1009`.
-- A consumer connection over the "not yet sent a first message" limit is
-  closed `4001` at once. Control and leg connections are not counted in it, so
-  idle consumers cannot keep the sharer out.
+- A new connection over a "not yet sent their first message" limit is
+  accepted, and the oldest one counted in that limit is closed `4001`.
+  Somebody who opens silent connections therefore keeps nobody out who sends
+  the first message at once. The two limits are counted apart, so silent
+  consumers do not touch the sharer's connections.
+- A connection may send as many messages at once as the last limit says, and
+  gets that allowance back at the rate it gives. A message beyond it is not
+  read, and closes the connection it arrived on with `4004`. This bounds what
+  one connection costs the relay, not what many of them do together.
 - A time limit is a lower bound. The relay closes no earlier than the limit,
   and no later than the next event for the room after it. Each waiting
   connection carries its own deadline, so a relay whose memory is cleared
@@ -241,9 +249,10 @@ first: section 2 depends on a room having exactly one control connection.
 | `1000`, `1001`, `1006` | either | normal or abnormal disconnect | retry |
 | `1002` | relay | protocol error, or no first message | not retry the same way |
 | `1009` | relay | message too large | not retry the same message |
-| `4001` | relay | a consumer cannot be let in right now | retry slowly |
+| `4001` | relay | a consumer cannot be let in right now, or a silent connection made room for a new one | retry slowly |
 | `4002` | relay | the sharer did not claim the leg in time | retry |
 | `4003` | relay | the sharer paused this knock value | show it, retry slowly |
+| `4004` | relay | too many messages | retry slowly |
 | `4401` | relay | wrong or missing host token | not retry |
 | `4404` | relay | unknown leg | not retry |
 | `4409` | relay | replaced by a newer control connection | not retry by itself |
@@ -266,8 +275,9 @@ without paused knock values leaves nothing behind.
 
 Everything else is kept only while connections exist: the connections, their
 roles, their leg ids, their deadlines, the list of admitted knock value hashes
-and the admission counts; and, for a consumer that asked for them, its IP
-address and country until it is paired. A relay that restarts forgets it; clients reconnect.
+and the admission counts; and the IP address and country of a consumer, until
+its first message if that does not ask for them, and until it is paired or
+closed if it does. A relay that restarts forgets it; clients reconnect.
 A hosted relay may keep one wake-up time per room to enforce the time limits;
 it keeps no other room data.
 
