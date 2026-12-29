@@ -123,9 +123,11 @@ Strings are plain text and a reader never treats them as markup. Lengths
 count Unicode code points; no normalisation is applied. A string is rejected
 if it contains an unpaired surrogate, a control character (U+0000 to U+001F,
 U+007F to U+009F), a line or paragraph separator (U+2028, U+2029), or a
-character that changes text direction (U+200E, U+200F, U+202A to U+202E,
-U+2066 to U+2069): a name must not be able to rearrange the line it is shown
-in. A reader shows each name in its own direction-isolated element.
+character that changes text direction (U+061C, U+200E, U+200F, U+202A to
+U+202E, U+2066 to U+2069): a name must not be able to rearrange the line it is
+shown in. It is also rejected unless at least one of its characters is neither
+white space nor invisible (the Unicode properties `White_Space` and
+`Default_Ignorable_Code_Point`): a name must not look like no name. A reader shows each name in its own direction-isolated element.
 
 An invite is **expired** when the reader's clock is past `u`, or `e` is not
 `0` and the clock is past `e`. That is decided offline and is not a parse
@@ -171,7 +173,7 @@ desktop). When in doubt it is a phone: no open attempt.
 
 | State | Shown |
 | --- | --- |
-| normal | Who is sharing and what (names, model count, allowance, use-by date, places), an **Open in Velloc** button, how to get Velloc (the newest stable installer for Windows, and the download page with every version), a **Copy link** button with one line on where to paste it in Velloc, and a line for when nothing happens: copy the link and open it in a regular browser. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
+| normal | Who is sharing and what (names, model count, allowance, use-by date, places, and what the sharer asks each person for if `w` is there), an **Open in Velloc** button, how to get Velloc (the newest stable installer for Windows, and the download page with every version), a **Copy link** button with one line on where to paste it in Velloc, and a line for when nothing happens: copy the link and open it in a regular browser. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
 | unreadable | The link is not a complete invite; ask the sender for it again. No open attempt, no buttons that act on a code. This covers `notAnInvite`, `incomplete` and `invalid`. |
 | no code | The page was loaded without a fragment (reloaded, restored, or the bare address): open the link from the message again. Nothing else. |
 | newer version | This invite was made by a newer Velloc; update Velloc. **Copy link** stays, with its line. |
@@ -206,8 +208,8 @@ again. The hash in section 2 is available to a page only over `https`.
   - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   - `Referrer-Policy: no-referrer`
   - `X-Content-Type-Options: nosniff`
-  - `Cache-Control: no-store` for the HTML; a deployment may send it with
-    every response
+  - `Cache-Control: no-store, no-transform` for the HTML; a deployment may send
+    it with every response. `no-transform` keeps a host from adding to the page
 - Whatever the host can add to a page by itself (analytics beacons, script
   rewriting, address obfuscation) is switched off in the host's settings.
 - Accessible by keyboard and screen reader: real buttons and links in reading

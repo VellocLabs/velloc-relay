@@ -46,7 +46,7 @@ const HEADERS = {
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
-  'cache-control': 'no-store',
+  'cache-control': 'no-store, no-transform',
 };
 
 test('every response has the headers', async ({ request, baseURL }) => {

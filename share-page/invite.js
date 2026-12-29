@@ -15,7 +15,9 @@ const MAX_TIME = 2 ** 40;
 
 // Control characters, line and paragraph separators, direction marks, and
 // surrogates without their other half.
-const REJECTED_IN_NAME = /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u2028-\u202E\u2066-\u2069\p{Surrogate}]/u;
+const REJECTED_IN_NAME = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028-\u202E\u2066-\u2069\p{Surrogate}]/u;
+// A character that can be seen.
+const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u;
 
 /**
  * Finds and reads the invite in a text.
@@ -146,7 +148,7 @@ function isBinary(value, length) {
 
 /** Whether a value is a string of 1 to `max` code points that may be shown. */
 function isName(value, max) {
-  if (typeof value !== 'string' || REJECTED_IN_NAME.test(value)) return false;
+  if (typeof value !== 'string' || REJECTED_IN_NAME.test(value) || !VISIBLE.test(value)) return false;
   const length = [...value].length;
   return length >= 1 && length <= max;
 }

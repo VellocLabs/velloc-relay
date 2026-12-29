@@ -31,10 +31,9 @@ build step, and any static server that has this directory as its root will do;
 one that has no rule for `/s` shows the same page at `/`. The browser offers the hash function the reader uses only on `https` addresses
 and on `localhost`.
 
-The vectors are provisional: written from the specification by
-`npm run vectors`. Once the Velloc runtime publishes its file, that file
-replaces `vectors/invite-codes.json` unchanged and `test/write-vectors.mjs`
-goes away.
+The vectors are written from the specification by `npm run vectors`. The Velloc
+runtime tests its reader with the same file, byte for byte: a change here is
+copied there.
 
 ## Hosting
 

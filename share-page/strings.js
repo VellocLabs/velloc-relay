@@ -22,6 +22,13 @@ const time = new Intl.DateTimeFormat('en-US', {
   timeZoneName: 'short',
 });
 
+const ASKS = {
+  system: 'your operating system',
+  device: 'a code for your computer',
+  country: 'your country',
+  ip: 'your IP address',
+};
+
 export const strings = {
   inviteTitle: (sharer) => [sharer, ' is sharing AI models with you'],
   unchecked: 'This is what the invite says about itself. It has not been checked.',
@@ -37,6 +44,9 @@ export const strings = {
   useByValue: (seconds) => time.format(new Date(seconds * 1000)),
   places: 'Places',
   placesValue: (count) => (count === 1 ? '1 person can use this invite' : `${count} people can use this invite`),
+  asks: 'To join, you share',
+  /** @param {('system' | 'device' | 'country' | 'ip')[]} asks */
+  asksValue: (asks) => asks.map((ask) => ASKS[ask]).join(', '),
 
   open: 'Open in Velloc',
   nothingHappens: 'Nothing happens? Copy the link and open it in a regular browser.',
