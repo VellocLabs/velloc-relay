@@ -206,6 +206,7 @@ ul {
 
 [role='status'] {
   min-height: 1.5em;
+  scroll-margin: 1rem;
   margin: 0.5rem 0 0;
   color: var(--quiet);
   font-size: 0.875rem;

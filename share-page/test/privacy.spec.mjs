@@ -28,8 +28,9 @@ test('the page requests its own files, stores nothing and registers nothing', as
     expect(request.method()).toBe('GET');
     expect(JSON.stringify(await request.allHeaders())).not.toContain(code.slice(0, 20));
   }
-  const paths = requests.map((request) => new URL(request.url()).pathname);
-  expect(new Set(paths).size).toBe(paths.length);
+  const asked = requests.map((request) => `${new URL(request.url()).pathname} (${request.resourceType()})`);
+  const path = (entry) => entry.split(' ')[0];
+  expect(asked.filter((entry) => asked.filter((other) => path(other) === path(entry)).length > 1)).toEqual([]);
 
   expect(await context.cookies()).toEqual([]);
   expect(
