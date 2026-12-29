@@ -5,7 +5,8 @@
 import { copyText } from './copy.js';
 import { readInvite } from './invite.js';
 import { openInVelloc } from './open.js';
-import { isPhone } from './phone.js';
+import { computerSystem, isPhone } from './phone.js';
+import { language, strings } from './strings.js';
 import * as view from './view.js';
 
 const arrived = location.hash !== '';
@@ -23,24 +24,23 @@ addEventListener('hashchange', () => location.reload());
 const page = document.getElementById('page');
 const copy = () => copyText(link);
 
-if (!fragment) {
-  page.replaceChildren(...view.noCode());
-} else {
-  show(await readInvite(fragment, Math.floor(Date.now() / 1000)));
-}
+const invite = fragment ? await readInvite(fragment, Math.floor(Date.now() / 1000)) : { result: 'notAnInvite' };
+document.documentElement.lang = language;
+document.title = strings.pageTitle;
+show(invite);
 
 function show(invite) {
   if (invite.result === 'newerVersion') {
     page.replaceChildren(...view.newerVersion({ copy }));
   } else if (invite.result !== 'ok') {
-    page.replaceChildren(...view.unreadable());
+    page.replaceChildren(...view.incomplete());
   } else if (invite.expired) {
-    page.replaceChildren(...view.expired(invite.fields.s, { copy }));
+    page.replaceChildren(...view.expired(invite.fields.s));
   } else if (isPhone()) {
     page.replaceChildren(...view.phone(invite.fields.s, { copy }));
   } else {
     const open = () => openInVelloc(invite.code);
-    page.replaceChildren(...view.normal(invite.fields.s, { copy, open }));
+    page.replaceChildren(...view.computer(invite.fields.s, computerSystem(), { copy, open }));
     // A reload shows the invite again; only the button opens it again.
     if (arrived) afterNextPaint(open);
   }

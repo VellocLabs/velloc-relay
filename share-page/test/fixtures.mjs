@@ -77,3 +77,36 @@ export async function settle(page) {
     for (let i = 0; i < 10; i++) await new Promise((done) => requestAnimationFrame(done));
   });
 }
+
+/** What a browser on each system calls itself. */
+export const AGENTS = {
+  windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+  ubuntu: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+  mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+  other: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+};
+
+/** Records what the page writes to the clipboard, or refuses it. */
+export const clipboard = (page, works = true) =>
+  page.addInitScript((works) => {
+    // WebKit runs this again in the same page when a link turns out to be a download.
+    if (window.copies) return;
+    window.copies = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(text) {
+          if (!works) throw new DOMException('refused', 'NotAllowedError');
+          window.copies.push(text);
+        },
+      },
+    });
+  }, works);
+
+/** Answers every other origin with a file to save, so that nothing leaves the machine. */
+export const answerDownloads = (page) =>
+  page.route(/^https:/, (route) =>
+    route.fulfill({
+      headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename=installer' },
+      body: 'installer',
+    }),
+  );

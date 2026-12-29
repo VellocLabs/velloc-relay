@@ -170,19 +170,24 @@ then loads itself again, so the new link is handled from step 1.
 
 A device counts as a **phone** when `navigator.userAgentData.mobile` is true,
 or the user agent matches `Android|iPhone|iPad|iPod|Mobile`, or the platform
-is a Mac with more than one touch point (a tablet that presents itself as a
-desktop). When in doubt it is a phone: no open attempt.
+is a Mac with more than one touch point, or Linux on an ARM processor with a
+touch screen (tablets that present themselves as a desktop). When in doubt it is a phone: no open attempt.
 
 ### States
 
+Every state begins with the mark and the name of the product.
+
 | State | Shown |
 | --- | --- |
-| normal | Who is sharing and what (names, model count, allowance, use-by date, places, and what the sharer asks each person for if `w` is there), an **Open in Velloc** button, how to get Velloc (the newest beta installer for Windows, since shared models are offered on the beta channel only, and the download page with every version), a **Copy link** button with one line on where to paste it in Velloc, and a line for when nothing happens: the button needs Velloc 1.155.3.76 or newer, the first that opens such links, and a regular browser; in an older Velloc, copy the link and paste it. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
-| unreadable | The link is not a complete invite; ask the sender for it again. No open attempt, no buttons that act on a code. This covers `notAnInvite`, `incomplete` and `invalid`. |
-| no code | The page was loaded without a fragment and its history entry holds none (the bare address): open the link from the message again. Nothing else. |
-| newer version | This invite was made by a newer Velloc; update Velloc. **Copy link** stays, with its line. |
-| expired | Who it was from, and that it can no longer be used; ask them for a new one. No open attempt, no **Open in Velloc**. **Copy link** stays, with its line, because the page judges by this device's clock, which may be wrong. |
-| phone | The normal content without the open attempt, without **Open in Velloc** and without the line for when nothing happens and without the installer: Velloc runs on a computer, so open this link there. **Copy link** stays, with its line. |
+| normal | Who is sharing, what Velloc is and what the invite is for; the models, the daily allowance, the day to accept by, and what the sharer asks each person for if `w` is there. Then two ways side by side. For those who have Velloc: an **Open in Velloc** button; a click says that the browser was asked. For those who are new: one download for the system of this computer, three steps, and a link to the download page. Below, folded, **Nothing happened?**: open the link in a regular browser, update Velloc, or use the **Copy invite** button there and start Velloc again. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
+| incomplete | The link is not a complete invite; ask the sender for the whole link. What Velloc is and where to get it. No open attempt, no buttons that act on a code. This covers `notAnInvite`, `incomplete`, `invalid`, and a page that was loaded without a fragment and whose history entry holds none (the bare address). |
+| newer version | This invite was made by a newer Velloc; update Velloc. **Copy invite** stays, because the address no longer holds the code. |
+| expired | Who it was from, the day it had to be accepted by, and to ask them for a new one. What Velloc is and where to get it. No open attempt, no buttons that act on a code. |
+| phone | Who is sharing and what, as in the normal state. Velloc runs on a computer, so open this link there, with **Copy invite** to send it to oneself. No open attempt, no **Open in Velloc**, no download. |
+
+The download is chosen by the user agent: Windows, or Ubuntu for any Linux.
+On a Mac or another system the page says instead that Velloc is not available
+for it. The number of places is not shown: it is of no use to the reader.
 
 The page cannot know whether the places are used up or the invite was
 cancelled, and says nothing about either.
@@ -195,10 +200,15 @@ again. The hash in section 2 is available to a page only over `https`.
 
 - Names from the code are inserted as text nodes only, never as HTML, each in
   its own direction-isolated element.
-- The page says that what it shows comes from the invite itself and has not
-  been checked.
-- **Copy link** copies the full `https://` link from memory: the address the
+- Where the page shows what an invite offers, it says that this comes from the
+  invite, that the sender typed the name, and to accept invites only from
+  people one knows.
+- **Copy invite** copies the full `https://` link from memory: the address the
   page was loaded with, unchanged.
+- A click on the download copies the same link, and the page then says so:
+  Velloc looks for an invite on the clipboard when it starts. When the copy
+  fails, the page says that instead. The download starts when the copy is done,
+  or after a second without an answer. Nothing is copied without a click.
 - The link to the download page opens in a new tab, so the invite stays on
   screen. The installer's address answers with a file, which leaves the page
   where it is.
@@ -217,6 +227,8 @@ again. The hash in section 2 is available to a page only over `https`.
 - Whatever the host can add to a page by itself (analytics beacons, script
   rewriting, address obfuscation) is switched off in the host's settings.
 - Accessible by keyboard and screen reader: real buttons and links in reading
-  order, the result of **Copy link** announced in a status region, text
-  contrast at WCAG AA, readable at 320 CSS pixels wide.
-- English only in version 1.
+  order, the result of each action announced in one status region, buttons at
+  least 44 CSS pixels high, text contrast at WCAG AA, readable at 320 CSS
+  pixels wide, light and dark as the system is set.
+- In English or Chinese: the first of the browser's languages that is one of
+  them, else English. Dates and amounts follow the same choice.
