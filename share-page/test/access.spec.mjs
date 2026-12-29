@@ -19,7 +19,7 @@ const NARROW = [...Object.entries(STATES), ['phone', LONG]];
 test('the keyboard reaches the controls in reading order', async ({ page, load, opened }) => {
   await load(inviteWith());
   await expect.poll(() => opened.length).toBe(1);
-  const open = page.getByRole('button', { name: 'Open in Velloc', exact: true });
+  const open = page.getByRole('button', { name: 'Open in Velloc Code', exact: true });
   const installer = page.getByRole('link', { name: 'Download for Windows', exact: true });
   const downloads = page.getByRole('link', { name: 'Other versions and systems (opens in a new tab)', exact: true });
   const help = page.locator('summary');
@@ -181,7 +181,7 @@ for (const [width, height] of [[1000, 600], [320, 640]]) {
   test(`what an action did is on screen (${width} by ${height})`, async ({ page, load }) => {
     await page.setViewportSize({ width, height });
     await load(inviteWith());
-    await page.getByRole('button', { name: 'Open in Velloc' }).click();
+    await page.getByRole('button', { name: 'Open in Velloc Code' }).click();
     await expect(page.getByRole('status')).not.toBeEmpty();
     await expect(page.getByRole('status')).toBeInViewport({ ratio: 1 });
   });

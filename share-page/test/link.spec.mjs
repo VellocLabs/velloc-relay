@@ -4,7 +4,7 @@ import { AGENTS, answerDownloads, clipboard, expect, inviteWith, settle, test } 
 
 test.use({ userAgent: AGENTS.windows });
 
-const ASKED = 'Asked your browser to open Velloc. Look for its question near the top of this window.';
+const ASKED = 'Asked your browser to open Velloc Code. Look for its question near the top of this window.';
 
 /** The copy button, which is folded away where it is not the main action. */
 const copy = async (page) => {
@@ -83,7 +83,7 @@ for (const [system, label] of [
       await load(fragment);
       await page.getByRole('link', { name: label }).click();
       await expect(page.getByRole('status')).toHaveText(
-        'Download started. The invite was also copied, so Velloc can find it when it first starts.',
+        'Download started. The invite was also copied, so Velloc Code can find it when it first starts.',
       );
       expect(await page.evaluate(() => window.copies)).toEqual([`${baseURL}/s#${fragment}`]);
       expect(page.url()).toBe(`${baseURL}/s`);
@@ -132,7 +132,7 @@ test('a download whose copy fails does not say that the invite was copied', asyn
   await page.evaluate(() => (document.execCommand = () => false));
   await page.getByRole('link', { name: 'Download for Windows' }).click();
   await expect(page.getByRole('status')).toHaveText(
-    'Download started, but the invite could not be copied. When Velloc is installed, come back here and choose Open in Velloc.',
+    'Download started, but the invite could not be copied. When Velloc Code is installed, come back here and choose Open in Velloc Code.',
   );
 });
 
@@ -163,10 +163,10 @@ test('the opened link holds the code and nothing around it', async ({ page, load
   expect(opened[0].url).toBe(`velloc://share/#${fragment}`);
 });
 
-test('Open in Velloc opens the same link again', async ({ page, load, opened }) => {
+test('Open in Velloc Code opens the same link again', async ({ page, load, opened }) => {
   await load(inviteWith());
   await expect.poll(() => opened.length).toBe(1);
-  await page.getByRole('button', { name: 'Open in Velloc' }).click();
+  await page.getByRole('button', { name: 'Open in Velloc Code' }).click();
   await expect.poll(() => opened.length).toBe(2);
   expect(opened[1].url).toBe(opened[0].url);
   await expect(page.getByRole('status')).toHaveText(ASKED);
@@ -177,7 +177,7 @@ test('a browser that refuses to open the link leaves the page as it is', async (
   await load(inviteWith());
   const before = await page.locator('main').innerHTML();
   await expect.poll(() => opened.length).toBe(1);
-  await page.getByRole('button', { name: 'Open in Velloc' }).click();
+  await page.getByRole('button', { name: 'Open in Velloc Code' }).click();
   await expect.poll(() => opened.length).toBe(2);
   await expect(page.getByRole('status')).toHaveText(ASKED);
   await page.getByRole('status').evaluate((status) => (status.textContent = ''));
@@ -204,7 +204,7 @@ test('reloading or coming back shows the invite again and does not open it again
   await (await copy(page)).click();
   await expect(page.getByRole('status')).toHaveText('Invite copied.');
   expect(await page.evaluate(() => window.copies)).toEqual([`${baseURL}/s#${fragment}`]);
-  await page.getByRole('button', { name: 'Open in Velloc' }).click();
+  await page.getByRole('button', { name: 'Open in Velloc Code' }).click();
   await expect.poll(() => opened.length).toBe(2);
   expect(opened[1].url).toBe(`velloc://share/#${fragment}`);
 });

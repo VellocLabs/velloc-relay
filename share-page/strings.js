@@ -18,11 +18,11 @@ export const installers = INSTALLERS[CHANNEL];
 export const DOWNLOADS_URL = 'https://velloc.app/download/';
 
 const en = {
-  pageTitle: 'Velloc invite',
+  pageTitle: 'Velloc Code invite',
 
   inviteTitle: (sharer) => [sharer, ' is sharing AI models with you'],
   whatItIs: (sharer) => [
-    'Velloc is an AI coding agent that runs on your computer. With this invite you can use ',
+    'Velloc Code is an AI coding agent that runs on your computer. With this invite you can use ',
     sharer,
     "'s models in it, without a key of your own.",
   ],
@@ -42,60 +42,60 @@ const en = {
   separator: ', ',
   unchecked: 'This is what the invite says. The name is what the sender typed, so accept invites only from people you know.',
 
-  haveVelloc: 'I have Velloc',
-  open: 'Open in Velloc',
-  openHint: 'Your browser asks first. Nothing is added until you accept in Velloc.',
-  opened: 'Asked your browser to open Velloc. Look for its question near the top of this window.',
+  haveVelloc: 'I have Velloc Code',
+  open: 'Open in Velloc Code',
+  openHint: 'Your browser asks first. Nothing is added until you accept in Velloc Code.',
+  opened: 'Asked your browser to open Velloc Code. Look for its question near the top of this window.',
 
-  newToVelloc: "I'm new to Velloc",
+  newToVelloc: "I'm new to Velloc Code",
   downloadWindows: 'Download for Windows',
   downloadUbuntu: 'Download for Ubuntu',
   stepInstall: 'Download and install it.',
-  stepStart: 'Start Velloc. It shows this invite by itself.',
-  stepOpen: "If it doesn't, come back here and choose Open in Velloc.",
-  downloadedAndCopied: 'Download started. The invite was also copied, so Velloc can find it when it first starts.',
+  stepStart: 'Start Velloc Code. It shows this invite by itself.',
+  stepOpen: "If it doesn't, come back here and choose Open in Velloc Code.",
+  downloadedAndCopied: 'Download started. The invite was also copied, so Velloc Code can find it when it first starts.',
   downloadedNotCopied:
-    'Download started, but the invite could not be copied. When Velloc is installed, come back here and choose Open in Velloc.',
+    'Download started, but the invite could not be copied. When Velloc Code is installed, come back here and choose Open in Velloc Code.',
   downloads: 'Other versions and systems',
   downloadsLabel: 'Other versions and systems (opens in a new tab)',
-  noMac: 'Velloc is not available for Mac yet',
-  noSystem: 'Velloc is not available for this system',
+  noMac: 'Velloc Code is not available for Mac yet',
+  noSystem: 'Velloc Code is not available for this system',
   supported: 'It runs on Windows and Ubuntu. Open this link on a computer that has one of them.',
 
   nothingHappened: 'Nothing happened?',
   helpBrowser:
-    'Open the link from the message in a regular browser such as Edge or Chrome. Browsers built into chat apps often cannot start Velloc.',
-  helpUpdate: 'Update Velloc if it is old, then try again.',
-  helpCopy: 'Or copy the invite, then close Velloc and start it again. It finds the invite when it starts.',
+    'Open the link from the message in a regular browser such as Edge or Chrome. Browsers built into chat apps often cannot start Velloc Code.',
+  helpUpdate: 'Update Velloc Code if it is old, then try again.',
+  helpCopy: 'Or copy the invite, then close Velloc Code and start it again. It finds the invite when it starts.',
   copy: 'Copy invite',
   copied: 'Invite copied.',
   copyFailed: 'The invite could not be copied. Copy the link from the message instead.',
 
   privacy:
-    'This page reads the invite in your browser and sends it nowhere. It cannot tell whether the invite is still free. Velloc checks that when you accept.',
+    'This page reads the invite in your browser and sends it nowhere. It cannot tell whether the invite is still free. Velloc Code checks that when you accept.',
 
-  phoneTitle: 'Velloc runs on a computer',
+  phoneTitle: 'Velloc Code runs on a computer',
   phone: 'Open this link on the computer where you want to use it. You can copy it and send it to yourself.',
 
   expiredTitle: (sharer) => ['This invite from ', sharer, ' is out of date'],
   expired: (sharer, date) => [`It had to be accepted by ${date}. Ask `, sharer, ' for a new one.'],
   incompleteTitle: 'This link is not a complete invite',
   incomplete: 'Part of it is missing. Ask the person who sent it to copy the whole link and send it again.',
-  newerVersionTitle: 'This invite was made by a newer Velloc',
-  newerVersion: 'Update Velloc to use it.',
+  newerVersionTitle: 'This invite was made by a newer Velloc Code',
+  newerVersion: 'Update Velloc Code to use it.',
 
-  aboutTitle: 'About Velloc',
-  about: 'Velloc is an AI coding agent that runs on your computer.',
-  get: 'Get Velloc',
-  getLabel: 'Get Velloc (opens in a new tab)',
+  aboutTitle: 'About Velloc Code',
+  about: 'Velloc Code is an AI coding agent that runs on your computer.',
+  get: 'Get Velloc Code',
+  getLabel: 'Get Velloc Code (opens in a new tab)',
 };
 
 const zh = {
-  pageTitle: 'Velloc 邀请',
+  pageTitle: 'Velloc Code 邀请',
 
   inviteTitle: (sharer) => [sharer, ' 把 AI 模型共享给你用'],
   whatItIs: (sharer) => [
-    'Velloc 是运行在你电脑上的 AI 编程助手。有了这个邀请，你不需要自己的密钥，就能在里面使用 ',
+    'Velloc Code 是运行在你电脑上的 AI 编程助手。有了这个邀请，你不需要自己的密钥，就能在里面使用 ',
     sharer,
     ' 的模型。',
   ],
@@ -115,50 +115,50 @@ const zh = {
   separator: '、',
   unchecked: '以上内容写在邀请里。名字是发送者自己填的，所以只接受你认识的人发来的邀请。',
 
-  haveVelloc: '我已经装了 Velloc',
-  open: '在 Velloc 中打开',
-  openHint: '浏览器会先问你一次。在 Velloc 里点“接受”之前，不会添加任何东西。',
-  opened: '已经请浏览器打开 Velloc。请留意窗口上方浏览器的询问。',
+  haveVelloc: '我已经装了 Velloc Code',
+  open: '在 Velloc Code 中打开',
+  openHint: '浏览器会先问你一次。在 Velloc Code 里点“接受”之前，不会添加任何东西。',
+  opened: '已经请浏览器打开 Velloc Code。请留意窗口上方浏览器的询问。',
 
-  newToVelloc: '我还没有 Velloc',
+  newToVelloc: '我还没有 Velloc Code',
   downloadWindows: '下载 Windows 版',
   downloadUbuntu: '下载 Ubuntu 版',
   stepInstall: '下载并安装。',
-  stepStart: '启动 Velloc，它会自己显示这个邀请。',
-  stepOpen: '如果没有显示，回到这里点“在 Velloc 中打开”。',
-  downloadedAndCopied: '已开始下载。邀请也已复制，Velloc 第一次启动时能找到它。',
-  downloadedNotCopied: '已开始下载，但没能复制邀请。装好 Velloc 后，请回到这里点“在 Velloc 中打开”。',
+  stepStart: '启动 Velloc Code，它会自己显示这个邀请。',
+  stepOpen: '如果没有显示，回到这里点“在 Velloc Code 中打开”。',
+  downloadedAndCopied: '已开始下载。邀请也已复制，Velloc Code 第一次启动时能找到它。',
+  downloadedNotCopied: '已开始下载，但没能复制邀请。装好 Velloc Code 后，请回到这里点“在 Velloc Code 中打开”。',
   downloads: '其他版本和系统',
   downloadsLabel: '其他版本和系统（在新标签页中打开）',
-  noMac: 'Velloc 暂时没有 Mac 版',
-  noSystem: 'Velloc 不支持这个系统',
+  noMac: 'Velloc Code 暂时没有 Mac 版',
+  noSystem: 'Velloc Code 不支持这个系统',
   supported: '它可以在 Windows 和 Ubuntu 上运行。请在装有这两种系统之一的电脑上打开这条链接。',
 
   nothingHappened: '没有反应？',
-  helpBrowser: '请用 Edge 或 Chrome 这样的普通浏览器打开消息里的链接。聊天软件自带的浏览器常常无法启动 Velloc。',
-  helpUpdate: '如果 Velloc 版本较旧，请先更新再试。',
-  helpCopy: '或者复制邀请，然后关闭并重新启动 Velloc，它启动时会找到这个邀请。',
+  helpBrowser: '请用 Edge 或 Chrome 这样的普通浏览器打开消息里的链接。聊天软件自带的浏览器常常无法启动 Velloc Code。',
+  helpUpdate: '如果 Velloc Code 版本较旧，请先更新再试。',
+  helpCopy: '或者复制邀请，然后关闭并重新启动 Velloc Code，它启动时会找到这个邀请。',
   copy: '复制邀请',
   copied: '邀请已复制。',
   copyFailed: '没能复制邀请。请改为复制消息里的链接。',
 
   privacy:
-    '本页只在你的浏览器里读取邀请，不会把它发送到任何地方。本页无法知道邀请是否还有效，你在 Velloc 里接受时才会检查。',
+    '本页只在你的浏览器里读取邀请，不会把它发送到任何地方。本页无法知道邀请是否还有效，你在 Velloc Code 里接受时才会检查。',
 
-  phoneTitle: 'Velloc 在电脑上运行',
+  phoneTitle: 'Velloc Code 在电脑上运行',
   phone: '请在你想使用它的电脑上打开这条链接。可以先复制，再发给自己。',
 
   expiredTitle: (sharer) => [sharer, ' 的这个邀请已经过期'],
   expired: (sharer, date) => [`它需要在 ${date}前接受。请向 `, sharer, ' 要一个新的。'],
   incompleteTitle: '这条链接不是完整的邀请',
   incomplete: '链接缺了一部分。请让发送的人复制完整的链接再发一次。',
-  newerVersionTitle: '这个邀请来自更新版本的 Velloc',
-  newerVersion: '请更新 Velloc 后再使用。',
+  newerVersionTitle: '这个邀请来自更新版本的 Velloc Code',
+  newerVersion: '请更新 Velloc Code 后再使用。',
 
-  aboutTitle: '关于 Velloc',
-  about: 'Velloc 是运行在你电脑上的 AI 编程助手。',
-  get: '获取 Velloc',
-  getLabel: '获取 Velloc（在新标签页中打开）',
+  aboutTitle: '关于 Velloc Code',
+  about: 'Velloc Code 是运行在你电脑上的 AI 编程助手。',
+  get: '获取 Velloc Code',
+  getLabel: '获取 Velloc Code（在新标签页中打开）',
 };
 
 export const catalogs = { en, zh };

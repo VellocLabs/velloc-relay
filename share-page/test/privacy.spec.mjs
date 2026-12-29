@@ -16,7 +16,7 @@ test('the page requests its own files, stores nothing and registers nothing', as
   await page.locator('summary').click();
   await page.getByRole('button', { name: 'Copy invite' }).click();
   await expect(page.getByRole('status')).not.toBeEmpty();
-  await page.getByRole('button', { name: 'Open in Velloc' }).click();
+  await page.getByRole('button', { name: 'Open in Velloc Code' }).click();
   await settle(page);
 
   const code = fragment.slice('vshare1.'.length);
