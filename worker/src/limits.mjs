@@ -4,7 +4,7 @@
 
 // name of the limit -> [environment variable, default]
 const SETTINGS = Object.freeze({
-  legsPerRoom: ['LEGS_PER_ROOM', 12],
+  legsPerRoom: ['LEGS_PER_ROOM', 50],
   legsPerKnock: ['LEGS_PER_KNOCK', 2],
   admissionsPerKnock: ['ADMISSIONS_PER_KNOCK', 10],
   admissionWindowMs: ['ADMISSION_WINDOW_MS', 60_000],

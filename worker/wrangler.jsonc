@@ -26,7 +26,7 @@
   // The limits of PROTOCOL.md section 7 with their defaults. Times are in
   // milliseconds and sizes in bytes.
   "vars": {
-    "LEGS_PER_ROOM": 12,
+    "LEGS_PER_ROOM": 50,
     "LEGS_PER_KNOCK": 2,
     "ADMISSIONS_PER_KNOCK": 10,
     "ADMISSION_WINDOW_MS": 60000,

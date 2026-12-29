@@ -44,7 +44,7 @@ bytes. A variable that is left out keeps its default.
 
 | Variable | Limit of PROTOCOL.md section 7 | Default |
 | --- | --- | --- |
-| `LEGS_PER_ROOM` | Legs per room, paired or waiting | 12 |
+| `LEGS_PER_ROOM` | Legs per room, paired or waiting | 50 |
 | `LEGS_PER_KNOCK` | Legs per knock value, paired or waiting | 2 |
 | `ADMISSIONS_PER_KNOCK`, `ADMISSION_WINDOW_MS` | Admissions per knock value, and the time they are counted over | 10 per 60000 |
 | `KNOCKS_PER_ROOM` | Knock values per room, admitted and paused together | 64 |

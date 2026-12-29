@@ -132,7 +132,7 @@ runs out.
    - the room has a sharer (section 2, step 5);
    - the hash is in the room's list;
    - fewer than 2 legs exist for this hash;
-   - the room has fewer than 12 legs;
+   - the room has fewer than 50 legs;
    - this hash has been admitted fewer than 10 times in the last minute. The
      count may start again when the control connection is replaced, and for a
      hash when a `knocks` takes it off the list.
@@ -211,7 +211,7 @@ first: section 2 depends on a room having exactly one control connection.
 | Limit | Default |
 | --- | --- |
 | Control connections per room | 1 |
-| Legs per room, paired or waiting | 12 |
+| Legs per room, paired or waiting | 50 |
 | Legs per knock value, paired or waiting | 2 |
 | Admissions per knock value | 10 per minute |
 | Knock values per room, admitted and paused together | 64 |
