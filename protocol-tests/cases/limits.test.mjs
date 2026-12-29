@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { newKnock, newLegId, newRoom, paths, profile, scene } from '../lib/harness.mjs';
+import { newKnock, newLegId, newRoom, paths, profile, scene, sleep, WAIT } from '../lib/harness.mjs';
 
 // `message` as JSON text padded with spaces to exactly `bytes` bytes.
 function padded(message, bytes) {
@@ -22,6 +22,17 @@ async function crowd(s, room) {
     idle.push(await s.connect(paths.consumer(room), `idle consumer ${i + 1}`));
   }
   return idle;
+}
+
+// Sends `message` many times faster than the limit until the connection is
+// closed, in small groups: a client that goes on after its close is another
+// matter.
+async function flood(client, message) {
+  const end = performance.now() + WAIT;
+  while (client.closed === null && client.ws.readyState === client.ws.OPEN && performance.now() < end) {
+    for (let i = 0; i < profile.messagesPerSecond / 2; i += 1) client.send(message).catch(() => {});
+    await sleep(20);
+  }
 }
 
 describe('7 limits', { concurrency: true }, () => {
@@ -69,14 +80,64 @@ describe('7 limits', { concurrency: true }, () => {
     await control.expectClose(1009);
   });
 
-  test('7: a consumer connection over the limit of those without a first message is closed 4001 at once', async (t) => {
+  test('7: a new consumer closes the oldest of those without a first message when they are at the limit', async (t) => {
     const s = scene(t);
     const room = newRoom();
-    const idle = await crowd(s, room);
+    const [oldest, ...idle] = await crowd(s, room);
     const extra = await s.connect(paths.consumer(room), 'consumer over the limit');
-    const closed = await extra.expectClose(4001);
-    assert.ok(closed.at - extra.startedAt < profile.firstMessageMs, 'closed without waiting for a first message');
-    for (const consumer of idle) await consumer.expectAlive();
+    const closed = await oldest.expectClose(4001);
+    assert.ok(closed.at - oldest.startedAt < profile.firstMessageMs, 'closed without waiting for a first message');
+    for (const consumer of [...idle, extra]) await consumer.expectAlive();
+  });
+
+  test('7: silent consumers do not keep one out that shows its knock value', async (t) => {
+    const s = scene(t);
+    const { room, knock, control } = await s.room();
+    await crowd(s, room);
+    await s.pair(control, room, knock);
+  });
+
+  test('7: silent control and leg connections do not keep the sharer out', async (t) => {
+    const s = scene(t);
+    const room = newRoom();
+    const silent = [];
+    for (let i = 0; i < profile.pendingHostsPerRoom; i += 1) {
+      silent.push(await s.connect(i % 2 === 0 ? paths.control(room) : paths.leg(room, newLegId()), `silent ${i + 1}`));
+    }
+    const knock = newKnock();
+    const control = await s.control(room, [knock]);
+    await silent[0].expectClose(4001);
+    for (const connection of silent.slice(1)) await connection.expectAlive();
+    await s.pair(control, room, knock);
+  });
+
+  test('7: as many messages at once as the limit allows are forwarded, and more close the sender 4004', async (t) => {
+    const s = scene(t);
+    const { room, knock, control } = await s.room();
+    for (const sender of ['consumer', 'leg']) {
+      const pair = await s.pair(control, room, knock);
+      const [from, to] = sender === 'consumer' ? [pair.consumer, pair.leg] : [pair.leg, pair.consumer];
+      // The first message of the connection was one of them.
+      const allowed = profile.messageBurst - 1;
+      for (let i = 0; i < allowed; i += 1) from.send(Buffer.from([1])).catch(() => {});
+      for (let i = 0; i < allowed; i += 1) assert.equal((await to.next()).kind, 'binary');
+      await from.expectAlive();
+      await flood(from, Buffer.from([1]));
+      await from.expectClose(4004);
+      let event;
+      do event = await to.next();
+      while (event.kind === 'binary');
+      assert.deepEqual([event.kind, event.code], ['close', 1000]);
+      await control.expectJson({ t: 'closed', leg: pair.legId });
+    }
+  });
+
+  test('7: a control connection that sends too many messages is closed 4004', async (t) => {
+    const s = scene(t);
+    const room = newRoom();
+    const control = await s.control(room, []);
+    await flood(control, JSON.stringify({ t: 'knocks', set: [] }));
+    await control.expectClose(4004);
   });
 
   test('7: the limit on consumers without a first message is per room', async (t) => {
@@ -117,7 +178,7 @@ describe('7 limits', { concurrency: true }, () => {
     const third = await s.connect(paths.consumer(room), 'consumer after a departure');
     await third.expectAlive();
 
-    const extra = await s.connect(paths.consumer(room), 'consumer over the limit');
-    await extra.expectClose(4001);
+    await s.connect(paths.consumer(room), 'consumer over the limit');
+    await idle[2].expectClose(4001);
   });
 });

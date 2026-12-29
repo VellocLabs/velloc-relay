@@ -145,6 +145,15 @@ describe('2, 3 paused knock values', { concurrency: true }, () => {
     await next.expectAlive();
   });
 
+  test('2, 7: a sharer that came back is still found once the time of a paused list has passed', async (t) => {
+    const s = scene(t);
+    const { room, knock, control } = await s.room();
+    await leave(control);
+    const next = await s.control(room, [knock], 'next control');
+    await sleep(pausedKeepMs + PAST);
+    await s.admit(next, room, knock);
+  });
+
   test('2, 7: the paused list is forgotten while a paired leg keeps the room in use', async (t) => {
     const s = scene(t);
     const { room, knock, paused, control } = await pausedRoom(s);

@@ -32,6 +32,9 @@
     "ADMISSION_WINDOW_MS": 60000,
     "KNOCKS_PER_ROOM": 64,
     "PENDING_CONSUMERS_PER_ROOM": 16,
+    "PENDING_HOSTS_PER_ROOM": 64,
+    "MESSAGES_PER_SECOND": 200,
+    "MESSAGE_BURST": 1000,
     "FIRST_MESSAGE_MS": 5000,
     "CLAIM_MS": 10000,
     "PAUSED_KEEP_MS": 604800000,
@@ -39,7 +42,11 @@
     "RELAY_MESSAGE_BYTES": 16384,
     // Not in PROTOCOL.md: how much may wait to be sent to one side of a pair
     // before a further message for it ends the pair.
-    "BACKLOG_BYTES": 33554432
+    "BACKLOG_BYTES": 33554432,
+    // Not in PROTOCOL.md: how much may wait in the whole room before no
+    // further consumer is admitted, and the connections at which it is reset.
+    "ROOM_BACKLOG_BYTES": 67108864,
+    "CONNECTIONS_PER_ROOM": 10000
   },
 
   // Keeps the lines the relay writes itself. Invocation logs are off because

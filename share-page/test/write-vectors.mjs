@@ -254,7 +254,12 @@ okSnapshot('names with emoji and combining marks', { n: '\u{1F469}\u200D\u{1F4BB
 okSnapshot('names with quotes, backslashes and slashes', { n: 'Mi"ra\\', m: ['a/b'], mc: 1 });
 okSnapshot('names with markup', { n: '<script>alert(1)</script>', m: ['<img src=x onerror=alert(1)>', '&amp;'], mc: 2 });
 okSnapshot('a name with the characters next to the rejected ones', { n: ' ~\u00a0\u200d\u2010\u2027\u202f\u2065\u206a' });
-const REJECTED = [0x00, 0x09, 0x0a, 0x1f, 0x7f, 0x80, 0x9f, 0x200e, 0x200f, 0x2028, 0x2029, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069];
+for (const [what, text] of [['a space', ' '], ['U+00A0', '\u00a0'], ['U+200B', '\u200b'], ['U+2800', '\u2800'], ['U+3164', '\u3164'], ['spaces and U+200B', ' \u200b ']]) {
+  badSnapshot(`n of only ${what}`, { n: text });
+  badSnapshot(`a model name of only ${what}`, { m: [text], mc: 1 });
+}
+okSnapshot('a name with one letter between characters that cannot be seen', { n: ' \u200bM\u3164' });
+const REJECTED = [0x00, 0x09, 0x0a, 0x1f, 0x7f, 0x80, 0x9f, 0x061c, 0x200e, 0x200f, 0x2028, 0x2029, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069];
 for (const point of REJECTED) {
   const label = `U+${point.toString(16).toUpperCase().padStart(4, '0')}`;
   badSnapshot(`n with ${label}`, { n: `Mi${String.fromCodePoint(point)}ra` });

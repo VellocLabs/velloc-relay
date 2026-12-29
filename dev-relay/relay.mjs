@@ -87,8 +87,9 @@ export async function createRelay({
         // goes, until this deadline.
         paused: new Set(),
         cancelPausedDeadline: () => {},
-        // Consumer connections that have not sent a first message.
+        // Connections that have not sent a first message, oldest first.
         pending: new Set(),
+        pendingHosts: new Set(),
         // leg id -> leg, waiting or paired.
         legs: new Map(),
         // knock value hash -> times of its admissions inside the window.
@@ -101,7 +102,8 @@ export async function createRelay({
 
   // Forgets a room that has nothing left to keep.
   function dropIfEmpty(room) {
-    if (room.connections.size === 0 && room.paused.size === 0) rooms.delete(room.id);
+    // A deadline may still hold a room that another one has replaced.
+    if (room.connections.size === 0 && room.paused.size === 0 && rooms.get(room.id) === room) rooms.delete(room.id);
   }
 
   function logRoom(room, text) {
@@ -137,13 +139,16 @@ export async function createRelay({
     conn.cancelStallCheck();
     const { room } = conn;
     room.pending.delete(conn);
+    room.pendingHosts.delete(conn);
     if (room.control === conn) {
       room.control = null;
       room.knocks = null;
-      room.cancelPausedDeadline = atDeadline(limits.pausedKeepMs, () => {
-        room.paused = new Set();
-        dropIfEmpty(room);
-      });
+      if (room.paused.size > 0) {
+        room.cancelPausedDeadline = atDeadline(limits.pausedKeepMs, () => {
+          room.paused = new Set();
+          dropIfEmpty(room);
+        });
+      }
     }
     if (conn.leg) endLeg(room, conn.leg, conn, peerCode);
   }
@@ -179,11 +184,22 @@ export async function createRelay({
     return message;
   }
 
+  // Section 7: takes one message from the allowance of a connection. Returns
+  // whether there was one left.
+  function spend(conn) {
+    const now = performance.now();
+    const left = Math.min(limits.messageBurst, conn.allowance + ((now - conn.spentAt) / 1000) * limits.messagesPerSecond) - 1;
+    conn.allowance = Math.max(left, 0);
+    conn.spentAt = now;
+    return left >= 0;
+  }
+
   // Section 2: the control connection.
   function onControlMessage(conn, data, isBinary) {
     const message = relayMessage(conn, data, isBinary);
     if (!message) return;
     const { room } = conn;
+    room.pendingHosts.delete(conn);
     if (!conn.authenticated) {
       const token = readAuth(message);
       if (!token) return closeByRelay(conn, 1002);
@@ -253,6 +269,7 @@ export async function createRelay({
     room.legs.set(leg.id, leg);
     conn.leg = leg;
     conn.asksWhere = knock.where;
+    if (!knock.where) conn.ip = undefined;
     sendMessage(room.control, { t: 'open', leg: leg.id, knock: hash });
   }
 
@@ -260,6 +277,7 @@ export async function createRelay({
   function onLegMessage(conn, data, isBinary) {
     if (conn.peer) return forward(conn, data, isBinary);
     conn.cancelDeadline();
+    conn.room.pendingHosts.delete(conn);
     const message = relayMessage(conn, data, isBinary);
     if (!message) return;
     const { room } = conn;
@@ -275,6 +293,7 @@ export async function createRelay({
     leg.consumer.peer = conn;
     const where = { ip: leg.consumer.ip, ...(country && { country }) };
     sendMessage(leg.consumer, { t: 'paired', ...(leg.consumer.asksWhere && { where }) });
+    leg.consumer.ip = undefined;
     sendMessage(conn, { t: 'paired' });
   }
 
@@ -341,6 +360,9 @@ export async function createRelay({
       // last look.
       stall: null,
       unsentPongs: 0,
+      // The messages it may still send at once, as of a time.
+      allowance: limits.messageBurst,
+      spentAt: performance.now(),
       leg: null,
       peer: null,
     };
@@ -358,6 +380,7 @@ export async function createRelay({
         }
         return;
       }
+      if (!spend(conn)) return closeByRelay(conn, 4004);
       handlers[role](conn, data, isBinary);
     });
     // The socket closes itself after an error (an invalid frame, a message
@@ -370,16 +393,12 @@ export async function createRelay({
       dropIfEmpty(room);
     });
 
-    if (role === 'consumer') {
-      if (room.pending.size >= limits.pendingConsumersPerRoom) {
-        closeByRelay(conn, 4001);
-      } else {
-        room.pending.add(conn);
-        conn.cancelDeadline = atDeadline(limits.firstMessageMs, () => closeByRelay(conn, 1002));
-      }
-    } else {
-      conn.cancelDeadline = atDeadline(limits.firstMessageMs, () => closeByRelay(conn, 4401));
-    }
+    const [silent, most, code] =
+      role === 'consumer' ? [room.pending, limits.pendingConsumersPerRoom, 1002] : [room.pendingHosts, limits.pendingHostsPerRoom, 4401];
+    // Section 7: the oldest makes room for a new one.
+    if (silent.size >= most) closeByRelay(silent.values().next().value, 4001);
+    silent.add(conn);
+    conn.cancelDeadline = atDeadline(limits.firstMessageMs, () => closeByRelay(conn, code));
     logCounts(room);
   }
 

@@ -67,6 +67,7 @@ function details(snapshot) {
       ...term(strings.allowance, strings.allowanceValue(snapshot.a)),
       ...term(strings.useBy, strings.useByValue(snapshot.u)),
       ...term(strings.places, strings.placesValue(snapshot.p)),
+      ...(snapshot.w ? term(strings.asks, strings.asksValue(snapshot.w)) : []),
     ),
   ];
 }

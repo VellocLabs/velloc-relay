@@ -147,6 +147,17 @@ for (const [device, { userAgent, script }] of Object.entries(PHONES)) {
   });
 }
 
+test('says what the sharer asks for, and nothing when they ask for nothing', async ({ page, load }) => {
+  await load(inviteWith({ n: 'Mira', w: ['system', 'device', 'country', 'ip'] }));
+  const label = 'To join, you share';
+  const shown = await lines(page);
+  expect(shown).toContain(label);
+  expect(shown).toContain('your operating system, a code for your computer, your country, your IP address');
+  // The same page takes the new link.
+  await load(inviteWith({ n: 'Mira' }));
+  await expect.poll(() => lines(page)).not.toContain(label);
+});
+
 test('a Mac with a mouse is not a phone', async ({ page, load, opened }) => {
   await page.addInitScript(set('platform', 'MacIntel') + set('maxTouchPoints', 0));
   await load(inviteWith());

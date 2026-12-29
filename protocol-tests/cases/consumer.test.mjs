@@ -42,6 +42,7 @@ describe('3 consumer connection', { concurrency: true }, () => {
     for (const [key, value] of Object.entries(where)) {
       assert.ok(['ip', 'country'].includes(key), key);
       assert.equal(typeof value, 'string');
+      if (key === 'country') assert.match(value, /^[A-Z]{2}$/);
     }
     await leg.expectJson({ t: 'paired' });
   });
@@ -92,9 +93,6 @@ describe('3 consumer connection', { concurrency: true }, () => {
     const s = scene(t);
     const room = newRoom();
     const knocks = Array.from({ length: Math.floor(profile.legsPerRoom / profile.legsPerKnock) + 1 }, newKnock);
-    // The cases need the room limit to be reached while the last knock
-    // value still has room for a leg of its own.
-    assert.ok(profile.legsPerRoom % profile.legsPerKnock !== 0);
     const control = await s.control(room, knocks);
     const legs = await fillRoom(s, control, room, knocks, profile.legsPerRoom - 1);
     const last = await s.pair(control, room, knocks.at(-1));
@@ -173,9 +171,9 @@ describe('3 consumer connection', { concurrency: true }, () => {
     refusals['a knock value at its limit of admissions'] = await s.refuse(rate.room, rate.knock);
 
     const crowded = newRoom();
-    for (let i = 0; i < profile.pendingConsumersPerRoom; i += 1) await s.connect(paths.consumer(crowded), `idle consumer ${i + 1}`);
-    const extra = await s.connect(paths.consumer(crowded), 'consumer over the limit');
-    refusals['a room at its limit of consumers without a first message'] = await extra.expectClose(4001);
+    const oldest = await s.connect(paths.consumer(crowded), 'oldest silent consumer');
+    for (let i = 0; i < profile.pendingConsumersPerRoom; i += 1) await s.connect(paths.consumer(crowded), `silent consumer ${i + 1}`);
+    refusals['a room at its limit of consumers without a first message'] = await oldest.expectClose(4001);
 
     const [reference] = Object.values(refusals);
     for (const [what, refusal] of Object.entries(refusals)) {

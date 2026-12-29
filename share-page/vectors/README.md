@@ -14,5 +14,5 @@
 Some texts and names cannot be written as UTF-8 or cannot be seen, so the
 file is ASCII with JSON escapes.
 
-The vectors are provisional: they are written from the specification by
-`test/write-vectors.mjs`, not copied from the Velloc runtime.
+The vectors are written from the specification by `test/write-vectors.mjs`. The
+Velloc runtime holds the same file.
