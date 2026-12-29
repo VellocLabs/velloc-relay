@@ -230,4 +230,6 @@ either side.
 
 What the other side can see: a sharer knows the public key of everyone who
 joined, and that key is the same at every sharer. Two sharers who compare can
-tell that it is one computer.
+tell that it is one computer. An invite holds the fingerprint of the sharer's key,
+which is also the key that computer joins others with: whoever has the link and
+shares with that person too can match the two.
