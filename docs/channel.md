@@ -1,4 +1,4 @@
-# End-to-end channel, version 1
+# End-to-end channel, version 2
 
 Once the relay has paired a consumer with a sharer ([PROTOCOL.md](../PROTOCOL.md)),
 the two clients run this channel over the paired connection. It gives both
@@ -19,12 +19,25 @@ points, 65 bytes. Signatures are ECDSA with SHA-256 in the fixed-length form
 
 ## 1. Keys each side holds
 
-- **Sharer**: a long-term ECDSA signing key. Its public key's SHA-256 is the
-  fingerprint in every invite (`f` in [invite-link.md](invite-link.md)).
-- **Consumer**: a device ECDSA signing key, made on that device when it
-  redeems an invite. Only the public key is ever given to the sharer.
-- **Redeem code**: 16 random bytes in the invite (`c`). It stands in for the
-  device key during the one connection that redeems the invite.
+- **Each computer** has one ECDSA signing key, whatever it does here: it proves
+  a sharer with it as well as a consumer. The key's SHA-256 is the
+  **fingerprint**; that of the sharer is in every invite (`f` in
+  [invite-link.md](invite-link.md)). A consumer's public key is given to the
+  sharers whose invites it redeems, and to nobody else.
+- **Redeem code**: 16 random bytes in the invite (`c`). It shows that the
+  consumer holds the invite, during the one connection that redeems it.
+
+Since one key proves a computer in both parts and in other places, a signature
+says what it is for. What a computer signs is
+
+```
+purpose || 0x0A || hash
+```
+
+where `purpose` is the ASCII text `velloc-share-sharer-v2` for the sharer's
+signature and `velloc-share-consumer-v2` for the consumer's, and `hash` the 32
+bytes named below. A key of a computer signs nothing for this channel that does
+not begin like that.
 
 ## 2. Handshake
 
@@ -34,76 +47,96 @@ handshake must finish within 10 seconds of the relay's `paired`; both sides
 enforce that. A ClientHello whose version the sharer does not speak closes
 `4413`.
 
+Which computers take part is not readable on the path: the sharer's key, both
+signatures and the consumer's key at a redeem are sealed with keys that come
+from the two ephemeral keys and the sharer's fingerprint.
+
 ### ClientHello, consumer to sharer
 
 | Bytes | Field |
 | --- | --- |
 | 1 | type `0x01` |
-| 1 | version `0x01` |
+| 1 | version `0x02` |
 | 1 | mode: `0x00` credential, `0x01` redeem |
 | 1 | length of `id`, 1 to 32 |
 | n | `id`: the credential id (mode 0) or the invite id (mode 1) |
 | 65 | the consumer's ephemeral ECDH public key |
 | 32 | the consumer's random nonce |
-| 2 | length of the attestation, must be `0` in version 1 |
 
 ### ServerHello, sharer to consumer
 
 | Bytes | Field |
 | --- | --- |
 | 1 | type `0x02` |
-| 65 | the sharer's long-term public key |
 | 65 | the sharer's ephemeral ECDH public key |
 | 32 | the sharer's random nonce |
-| 64 | signature by the sharer's long-term key over `T1` |
+| 145 | sealed with `K_hs_s2c`: the sharer's public key (65), then its signature over `T1` (64) |
 
 ```
-label = the 23 ASCII bytes "velloc-share-channel-v1"
-T1    = SHA-256( label || ClientHello || ServerHello without its signature )
+label = the 23 ASCII bytes "velloc-share-channel-v2"
+open  = the first 98 bytes of ServerHello, which are not sealed
+T0    = SHA-256( label || ClientHello || open )
+T1    = SHA-256( label || ClientHello || open || the sharer's public key )
 ```
 
-The consumer checks that SHA-256 of the long-term public key equals the
-fingerprint it holds for this sharer, then verifies the signature. It accepts
-nothing from a sharer that fails either check.
+The consumer opens the sealed part, checks that SHA-256 of the public key
+equals the fingerprint it holds for this sharer, then verifies the signature.
+It accepts nothing from a sharer that fails any of these, and sends it nothing
+more.
 
 ### ClientFinish, consumer to sharer
 
 | Bytes | Field |
 | --- | --- |
 | 1 | type `0x03` |
-| 64 or 32 | proof over `T2` |
+| 80 or 177 | sealed with `K_hs_c2s`: the proof, 64 bytes in mode 0 and 161 in mode 1 |
 
 ```
-T2 = SHA-256( label || ClientHello || ServerHello )
+T2 = SHA-256( label || ClientHello || open || the sharer's public key || the sharer's signature )
+T3 = SHA-256( label || T2 || the consumer's public key )
 ```
 
-- Mode 0: the proof is a signature by the consumer's device key, 64 bytes. The
-  sharer verifies it with the public key stored for that credential id.
-- Mode 1: the proof is `HMAC-SHA-256(key = redeem code, data = T2)`, 32 bytes.
-  The sharer verifies it with the redeem code of that invite id.
+- Mode 0: the proof is a signature over `T3` by the consumer's key. The sharer
+  takes the public key stored for that credential id, for `T3` and to verify.
+- Mode 1: the proof is the consumer's public key (65), then
+  `HMAC-SHA-256(key = redeem code, data = T3)` (32), then a signature over `T3`
+  by that key (64). The sharer checks **both**, the HMAC with the redeem code
+  of that invite id. The first shows that the consumer holds the invite, the
+  second that the key it names is its own. A place is given to this key and to
+  no other; nothing is said about the invite, its places or anyone in it to a
+  consumer that fails either check.
 
 The sharer always answers ServerHello. For an `id` it does not know it then
 waits for ClientFinish, or for the handshake limit, and closes `4410`, exactly
 as it does for a wrong proof: an unknown id and a wrong proof cannot be told
 apart from outside.
 
-Mode 1 is accepted only while the invite is not cancelled, has a free place
-and its use-by time has not passed. Otherwise its `id` is treated as unknown.
+Mode 1 is accepted only while the invite is not cancelled and its use-by time
+has not passed. Otherwise its `id` is treated as unknown.
 
-The sharer identifies the other side only by the `id` proven here. Anything
-the relay says about a connection, such as the knock value in `open`, is a
-hint; the sharer applies its own limits to the proven `id`.
+The sharer identifies the other side only by the `id` and the key proven here.
+Anything the relay says about a connection, such as the knock value in `open`,
+is a hint; the sharer applies its own limits to the proven `id`.
 
 ### Keys
 
 ```
-Z     = ECDH( own ephemeral private key, other side's ephemeral public key ), 32 bytes
-K_c2s = HKDF-SHA-256( ikm = Z, salt = T2, info = "c2s", 32 bytes )
-K_s2c = HKDF-SHA-256( ikm = Z, salt = T2, info = "s2c", 32 bytes )
+Z        = ECDH( own ephemeral private key, other side's ephemeral public key ), 32 bytes
+K_hs_s2c = HKDF-SHA-256( ikm = Z, salt = T0, info = "hs s2c" || fingerprint, 32 bytes )
+K_hs_c2s = HKDF-SHA-256( ikm = Z, salt = T0, info = "hs c2s" || fingerprint, 32 bytes )
+K_c2s    = HKDF-SHA-256( ikm = Z, salt = T2, info = "c2s", 32 bytes )
+K_s2c    = HKDF-SHA-256( ikm = Z, salt = T2, info = "s2c", 32 bytes )
 ```
 
-Each is an AES-256-GCM key for one direction. The ephemeral private keys are
-discarded once the keys are derived.
+`fingerprint` is the sharer's, 32 bytes. Each is an AES-256-GCM key for one
+direction. The two `hs` keys seal one message each, with a nonce of 12 zero
+bytes and `label` as additional data. The ephemeral private keys are discarded
+once the keys are derived.
+
+The fingerprint is in the first two so that someone who dials a sharer's room
+without an invite, the relay included, does not learn whose room it is: they
+have an ephemeral key of their own and so `Z`, and still cannot open the sealed
+part. Who already knows a public key can test whether it is the one.
 
 ## 3. Records
 
@@ -184,12 +217,17 @@ and deletes nothing because of one.
 ## 7. What the relay and the path can still see
 
 - Both IP addresses, the room, the host token and the knock value.
-- The handshake, which is not encrypted: the sharer's long-term public key,
-  the mode, and the credential or invite id. The id is the same on every
-  connection of one device, so the relay can tell that device's connections
-  apart from others' and link them over time.
+- Of the handshake: the version, the mode, the ephemeral keys and nonces, and
+  the credential or invite id. The id is the same on every connection of one
+  place, so the relay can tell that place's connections apart from others' and
+  link them over time. It does not see either computer's key, a signature, or
+  that two places belong to one computer.
 - The time and length of every record. A record is as long as its plaintext
   after compression plus 17 bytes.
 
 It cannot read a record, change one unnoticed, or complete a handshake as
 either side.
+
+What the other side can see: a sharer knows the public key of everyone who
+joined, and that key is the same at every sharer. Two sharers who compare can
+tell that it is one computer.

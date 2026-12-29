@@ -99,7 +99,7 @@ length given (16 bytes is 22 characters, 32 bytes is 43).
 | `r` | string, 32 bytes | the room: SHA-256 of the sharer's host token (written as 64 lowercase hexadecimal characters in a relay route) |
 | `i` | string, 16 bytes | invite id |
 | `k` | string, 16 bytes | the invite's knock value for the relay |
-| `f` | string, 32 bytes | SHA-256 of the sharer's long-term public key (P-256, uncompressed, 65 bytes) |
+| `f` | string, 32 bytes | SHA-256 of the sharer's public key (P-256, uncompressed, 65 bytes) |
 | `c` | string, 16 bytes | redeem code |
 | `s` | object | the preview snapshot, below |
 
