@@ -251,20 +251,18 @@ test('a connection that never answers its close counts for nothing and disturbs 
   await waiting[0].expectJson({ t: 'paired' });
 });
 
-test('a closed connection that goes on sending is cut off with its room, which then works again', async (t) => {
+test('what a closed connection goes on sending disturbs nobody, however much it is', async (t) => {
   const worker = await workerFor(t, { FIRST_MESSAGE_MS: 200, MESSAGE_BURST: 50, MESSAGES_PER_SECOND: 1 });
   const s = scene(t);
   const { room, knock, control } = await s.room();
+  const { consumer, leg } = await s.pair(control, room, knock);
   const { socket, frame } = await silentClient(worker, paths.consumer(room));
   await frame;
-  const cut = new Promise((resolve) => socket.once('close', resolve));
   const message = Buffer.from([0x81, 0x81, 0, 0, 0, 0, 0x78]);
-  for (let i = 0; i < 40; i += 1) socket.write(message);
-  await control.expectAlive();
-  for (let i = 0; i < 40; i += 1) socket.write(message);
-  await cut;
-  await control.expectClose(1006);
-  await s.pair(await s.control(room, [knock]), room, knock);
+  socket.write(Buffer.concat(Array(2_000).fill(message)));
+  await sleep(500);
+  for (const connection of [control, consumer, leg]) await connection.expectAlive();
+  await s.admit(control, room, knock);
 });
 
 test('a room with too many connections that its clients do not let go of is reset, and then works again', async (t) => {

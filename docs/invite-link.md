@@ -127,7 +127,7 @@ character that changes text direction (U+061C, U+200E, U+200F, U+202A to
 U+202E, U+2066 to U+2069): a name must not be able to rearrange the line it is
 shown in. It is also rejected unless at least one of its characters is neither
 white space nor invisible (the Unicode properties `White_Space` and
-`Default_Ignorable_Code_Point`): a name must not look like no name. A reader shows each name in its own direction-isolated element.
+`Default_Ignorable_Code_Point`, and U+2800, the blank Braille pattern): a name must not look like no name. A reader shows each name in its own direction-isolated element.
 
 An invite is **expired** when the reader's clock is past `u`, or `e` is not
 `0` and the clock is past `e`. That is decided offline and is not a parse

@@ -26,7 +26,7 @@ const SETTINGS = Object.freeze({
   roomBacklogBytes: ['ROOM_BACKLOG_BYTES', 64 * 1024 * 1024],
   // Not in PROTOCOL.md: the connections, closed ones that the client has not
   // let go of included, at which the room is reset.
-  connectionsPerRoom: ['CONNECTIONS_PER_ROOM', 1_000],
+  connectionsPerRoom: ['CONNECTIONS_PER_ROOM', 10_000],
 });
 
 // The largest WebSocket message the platform delivers to a Durable Object.

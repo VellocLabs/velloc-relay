@@ -46,7 +46,7 @@
     // Not in PROTOCOL.md: how much may wait in the whole room before no
     // further consumer is admitted, and the connections at which it is reset.
     "ROOM_BACKLOG_BYTES": 67108864,
-    "CONNECTIONS_PER_ROOM": 1000
+    "CONNECTIONS_PER_ROOM": 10000
   },
 
   // Keeps the lines the relay writes itself. Invocation logs are off because

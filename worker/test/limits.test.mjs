@@ -9,7 +9,7 @@ import { ATTACHMENT_BYTES, controlAttachmentBytes, limitsFrom, settingName } fro
 
 // The defaults of the Worker: those of PROTOCOL.md section 7, as the
 // development relay has them, and the Worker's own limits.
-const DEFAULTS = { ...DEFAULT_LIMITS, backlogBytes: 32 * 1024 * 1024, roomBacklogBytes: 64 * 1024 * 1024, connectionsPerRoom: 1000 };
+const DEFAULTS = { ...DEFAULT_LIMITS, backlogBytes: 32 * 1024 * 1024, roomBacklogBytes: 64 * 1024 * 1024, connectionsPerRoom: 10_000 };
 
 test('limits default to PROTOCOL.md section 7, as in the development relay', () => {
   assert.deepEqual(limitsFrom({}), DEFAULTS);

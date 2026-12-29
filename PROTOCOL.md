@@ -137,7 +137,8 @@ runs out.
      count may start again when the control connection is replaced, and for a
      hash when a `knocks` takes it off the list.
 
-   Legs waiting to be claimed count. If any check fails the relay closes with
+   A relay may also refuse everybody for a while when too much waits to be sent
+   in the room. Legs waiting to be claimed count. If any check fails the relay closes with
    `4001`, except that a hash in the room's paused list (section 2) is closed
    with `4003`, whether or not the room has a sharer. Neither creates a leg,
    sends `open` or counts as an admission.
@@ -227,8 +228,8 @@ first: section 2 depends on a room having exactly one control connection.
 - A message over a size limit closes the connection it arrived on with `1009`.
 - A new connection over a "not yet sent their first message" limit is
   accepted, and the oldest one counted in that limit is closed `4001`.
-  Somebody who opens silent connections therefore keeps nobody out who sends
-  the first message at once. The two limits are counted apart, so silent
+  To keep others out, somebody has to open that many new connections within the
+  time the others need for their first message, and go on doing so. The two limits are counted apart, so silent
   consumers do not touch the sharer's connections.
 - A connection may send as many messages at once as the last limit says, and
   gets that allowance back at the rate it gives. A message beyond it is not

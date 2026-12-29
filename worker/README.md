@@ -58,7 +58,7 @@ bytes. A variable that is left out keeps its default.
 | `RELAY_MESSAGE_BYTES` | Size of one relay message | 16384 |
 | `BACKLOG_BYTES` | Not in PROTOCOL.md: how much may wait to be sent to one side of a pair before a further message for it ends the pair | 33554432 |
 | `ROOM_BACKLOG_BYTES` | Not in PROTOCOL.md: how much may wait to be sent in the whole room, to closed connections too, before no further consumer is admitted | 67108864 |
-| `CONNECTIONS_PER_ROOM` | Not in PROTOCOL.md: the connections of a room, closed ones the client has not let go of included, at which the room is reset | 1000 |
+| `CONNECTIONS_PER_ROOM` | Not in PROTOCOL.md: the connections of a room, closed ones the client has not let go of included, at which the room is reset | 10000 |
 
 A value must be a positive integer. The two sizes cannot be over 32 MiB, the
 largest message the platform delivers to an object. `KNOCKS_PER_ROOM` and
@@ -193,12 +193,15 @@ itself, so the tests read the file a deploy reads. `npm test` runs:
   answers the close or disconnects. It counts toward no limit of the protocol
   and what it sends is ignored, but it still takes one of the 32,768
   connections an object may have, and each message it sends still wakes the
-  object. The Worker cannot drop one connection, only all of a room: it resets
-  the room when a closed connection sends more than another `MESSAGE_BURST`
-  messages, and when a connection arrives that would be over
-  `CONNECTIONS_PER_ROOM`, which is answered `503`. Clients dial again by
-  themselves, but an answer that is running is cut off. Paused knock values
-  stay.
+  object. The Worker cannot drop one connection, only all of a room, and does
+  not do that for what a closed connection sends: one stranger could then end
+  every answer of a room with a few kilobytes. It does reset the room when a
+  connection arrives over `CONNECTIONS_PER_ROOM`, which is answered `503`,
+  because at the platform's limit nobody could get in any more. Clients dial
+  again by themselves, but an answer that is running is cut off, and a change
+  of the paused knock values from the same moment can be lost until the sharer
+  sends it again. A limit per source address keeps one person from getting
+  there.
 - These limits bound a connection and a room. Anybody can open rooms of their
   own, so they do not bound what one person can make the account pay for or
   use up; that takes a limit per source address in front of the Worker, best

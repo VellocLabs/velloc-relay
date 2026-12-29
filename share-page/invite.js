@@ -17,7 +17,7 @@ const MAX_TIME = 2 ** 40;
 // surrogates without their other half.
 const REJECTED_IN_NAME = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028-\u202E\u2066-\u2069\p{Surrogate}]/u;
 // A character that can be seen.
-const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u;
+const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
 /**
  * Finds and reads the invite in a text.

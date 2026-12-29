@@ -110,8 +110,9 @@ export class Room extends DurableObject {
   // Settles when the events that have arrived so far are done.
   #tail = Promise.resolve();
   // WebSocket -> { left, at }: the messages a connection may still send at
-  // once, as of a time. It needs no other place: an object that has been idle
-  // long enough to leave memory would find every one full again.
+  // once, as of a time. It needs no other place: with the default limits an
+  // object that has been idle long enough to leave memory would find every one
+  // full again.
   #allowances = new WeakMap();
   // Whether a connection has ended during the event being handled.
   #left = false;
@@ -510,21 +511,11 @@ export class Room extends DurableObject {
 
   #message(ws, message, now) {
     const state = this.#state(ws);
-    const within = this.#spend(ws, now);
-    if (state.stage === 'ended') {
-      // Each message of a closed connection still wakes the object.
-      if (!within) this.#reset(state, 'a closed connection goes on sending');
-      return undefined;
-    }
-    if (!within) {
-      // What is on its way when the close reaches the client has an
-      // allowance of its own.
-      this.#allowances.delete(ws);
-      return this.#close(ws, state, 4004);
-    }
+    if (state.stage === 'ended') return undefined;
     // The runtime answers the heartbeat before it gets here; one that does
     // get here is answered the same way and goes no further.
     if (message === 'ping') return this.#send(ws, 'pong');
+    if (!this.#spend(ws, now)) return this.#close(ws, state, 4004);
     if (state.stage === 'paired') return this.#forward(ws, state, message);
     if (state.role === 'control') return this.#fromControl(ws, state, message, now);
     if (state.role === 'consumer') return this.#fromConsumer(ws, state, message, now);

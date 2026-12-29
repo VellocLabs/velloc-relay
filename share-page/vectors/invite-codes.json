@@ -2755,6 +2755,18 @@
    "result": "invalid"
   },
   {
+   "name": "n of only U+2800",
+   "text": "vshare1.eyJyIjoiQVFnUEZoMGtLekk1UUVkT1ZWeGphbkY0ZjRhTmxKdWlxYkMzdnNYTTA5byIsImkiOiJNamxBUjA1VlhHTnFjWGhfaG8yVW13IiwiayI6IldtRm9iM1o5aEl1U21hQ25yclc4d3ciLCJmIjoiZ29tUWw1NmxyTE82d2NqUDF0M2s2X0w1QUFjT0ZSd2pLakU0UDBaTlZGcyIsImMiOiJ5TV9XM2VUcjh2a0FCdzRWSENNcU1RIiwicyI6eyJuIjoi4qCAIiwibSI6WyJBbGRlciBMYXJnZSIsIkFsZGVyIFNtYWxsIl0sIm1jIjoyLCJhIjo1MDAwMCwidSI6MTgwMDAwMDAwMCwiZSI6MCwicCI6MywiYXAiOmZhbHNlfX2U5Wpg0",
+   "now": 1790000000,
+   "result": "invalid"
+  },
+  {
+   "name": "a model name of only U+2800",
+   "text": "vshare1.eyJyIjoiQVFnUEZoMGtLekk1UUVkT1ZWeGphbkY0ZjRhTmxKdWlxYkMzdnNYTTA5byIsImkiOiJNamxBUjA1VlhHTnFjWGhfaG8yVW13IiwiayI6IldtRm9iM1o5aEl1U21hQ25yclc4d3ciLCJmIjoiZ29tUWw1NmxyTE82d2NqUDF0M2s2X0w1QUFjT0ZSd2pLakU0UDBaTlZGcyIsImMiOiJ5TV9XM2VUcjh2a0FCdzRWSENNcU1RIiwicyI6eyJuIjoiTWlyYSIsIm0iOlsi4qCAIl0sIm1jIjoxLCJhIjo1MDAwMCwidSI6MTgwMDAwMDAwMCwiZSI6MCwicCI6MywiYXAiOmZhbHNlfX2VnLwD0",
+   "now": 1790000000,
+   "result": "invalid"
+  },
+  {
    "name": "n of only U+3164",
    "text": "vshare1.eyJyIjoiQVFnUEZoMGtLekk1UUVkT1ZWeGphbkY0ZjRhTmxKdWlxYkMzdnNYTTA5byIsImkiOiJNamxBUjA1VlhHTnFjWGhfaG8yVW13IiwiayI6IldtRm9iM1o5aEl1U21hQ25yclc4d3ciLCJmIjoiZ29tUWw1NmxyTE82d2NqUDF0M2s2X0w1QUFjT0ZSd2pLakU0UDBaTlZGcyIsImMiOiJ5TV9XM2VUcjh2a0FCdzRWSENNcU1RIiwicyI6eyJuIjoi44WkIiwibSI6WyJBbGRlciBMYXJnZSIsIkFsZGVyIFNtYWxsIl0sIm1jIjoyLCJhIjo1MDAwMCwidSI6MTgwMDAwMDAwMCwiZSI6MCwicCI6MywiYXAiOmZhbHNlfX33KKaP0",
    "now": 1790000000,

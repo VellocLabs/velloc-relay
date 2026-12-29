@@ -269,6 +269,7 @@ export async function createRelay({
     room.legs.set(leg.id, leg);
     conn.leg = leg;
     conn.asksWhere = knock.where;
+    if (!knock.where) conn.ip = undefined;
     sendMessage(room.control, { t: 'open', leg: leg.id, knock: hash });
   }
 
@@ -292,6 +293,7 @@ export async function createRelay({
     leg.consumer.peer = conn;
     const where = { ip: leg.consumer.ip, ...(country && { country }) };
     sendMessage(leg.consumer, { t: 'paired', ...(leg.consumer.asksWhere && { where }) });
+    leg.consumer.ip = undefined;
     sendMessage(conn, { t: 'paired' });
   }
 
