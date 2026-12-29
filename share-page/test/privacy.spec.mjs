@@ -1,9 +1,11 @@
 // What leaves the page and what stays behind.
 
 import { readFile } from 'node:fs/promises';
-import { expect, inviteWith, settle, test } from './fixtures.mjs';
+import { AGENTS, answerDownloads, expect, inviteWith, settle, test } from './fixtures.mjs';
 
 const OWN_FILES = ['/copy.js', '/icon.svg', '/invite.js', '/main.js', '/open.js', '/phone.js', '/s', '/strings.js', '/style.css', '/view.js'];
+
+test.use({ userAgent: AGENTS.windows });
 
 test('the page requests its own files, stores nothing and registers nothing', async ({ page, load, context, baseURL }) => {
   const requests = [];
@@ -11,7 +13,8 @@ test('the page requests its own files, stores nothing and registers nothing', as
   const fragment = inviteWith({ m: ['<img src=https://example.com/x.png>'], mc: 1 });
   await load(fragment);
   await settle(page);
-  await page.getByRole('button', { name: 'Copy link' }).click();
+  await page.locator('summary').click();
+  await page.getByRole('button', { name: 'Copy invite' }).click();
   await expect(page.getByRole('status')).not.toBeEmpty();
   await page.getByRole('button', { name: 'Open in Velloc' }).click();
   await settle(page);
@@ -39,6 +42,22 @@ test('the page requests its own files, stores nothing and registers nothing', as
       workers: (await navigator.serviceWorker.getRegistrations()).length,
     })),
   ).toEqual({ cookie: '', local: 0, session: 0, databases: [], caches: [], workers: 0 });
+});
+
+test('the download asks for the installer and says nothing about the invite', async ({ page, load, context, errors }) => {
+  await answerDownloads(page);
+  const fragment = inviteWith();
+  await load(fragment);
+  await settle(page);
+  const requests = [];
+  context.on('request', (request) => requests.push(request));
+  await page.getByRole('link', { name: 'Download for Windows' }).click();
+  await expect(page.getByRole('status')).not.toBeEmpty();
+  expect(requests.map((request) => request.url())).toEqual(['https://velloc.app/client-download/VellocSetup-beta.exe']);
+  const headers = await requests[0].allHeaders();
+  expect(headers.referer).toBeUndefined();
+  expect(JSON.stringify(headers)).not.toContain(fragment.slice(8, 28));
+  errors.length = 0; // A browser may report the navigation that became a download.
 });
 
 const HEADERS = {

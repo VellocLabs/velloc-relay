@@ -1,8 +1,10 @@
 // Keyboard, screen readers, contrast and narrow screens.
 
-import { expect, inSeconds, inviteWith, test } from './fixtures.mjs';
+import { AGENTS, clipboard, expect, inSeconds, inviteWith, test } from './fixtures.mjs';
 
 const LONG = inviteWith({ n: 'W'.repeat(40), m: Array(8).fill('W'.repeat(80)), mc: 1000, a: 100_000_000 });
+test.use({ userAgent: AGENTS.windows });
+
 const STATES = {
   normal: LONG,
   unreadable: 'hello',
@@ -11,14 +13,19 @@ const STATES = {
   expired: inviteWith({ n: 'W'.repeat(40), u: inSeconds(-60) }),
 };
 
+const PHONE = "Object.defineProperty(navigator, 'userAgentData', { get: () => ({ mobile: true }) });";
+const NARROW = [...Object.entries(STATES), ['phone', LONG]];
+
 test('the keyboard reaches the controls in reading order', async ({ page, load, opened }) => {
   await load(inviteWith());
   await expect.poll(() => opened.length).toBe(1);
   const open = page.getByRole('button', { name: 'Open in Velloc', exact: true });
-  const installer = page.getByRole('link', { name: 'Download Velloc Beta for Windows', exact: true });
+  const installer = page.getByRole('link', { name: 'Download for Windows', exact: true });
   const downloads = page.getByRole('link', { name: 'Other versions and systems (opens in a new tab)', exact: true });
-  const copy = page.getByRole('button', { name: 'Copy link', exact: true });
-  for (const control of [open, installer, downloads, copy]) {
+  const help = page.locator('summary');
+  const copy = page.getByRole('button', { name: 'Copy invite', exact: true });
+  for (const control of [open, installer, downloads, help, copy]) {
+    if (control === copy) await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
     await expect(control).toBeFocused();
     await expect(control).toHaveCSS('outline-style', 'solid');
@@ -38,6 +45,7 @@ test('the result of each copy is announced', async ({ page, load }) => {
     document.execCommand = () => true;
   });
   await load(inviteWith());
+  await page.locator('summary').click();
   const status = page.getByRole('status');
   await expect(status).toHaveCount(1);
   await expect(status).toBeEmpty();
@@ -46,10 +54,10 @@ test('the result of each copy is announced', async ({ page, load }) => {
     window.held = [];
     setInterval(() => element.textContent !== window.held.at(-1) && window.held.push(element.textContent), 5);
   });
-  const copy = page.getByRole('button', { name: 'Copy link' });
+  const copy = page.getByRole('button', { name: 'Copy invite' });
   for (const held of [
-    ['', 'Link copied.'],
-    ['', 'Link copied.', '', 'Link copied.'],
+    ['', 'Invite copied.'],
+    ['', 'Invite copied.', '', 'Invite copied.'],
   ]) {
     await copy.click();
     await expect.poll(() => page.evaluate(() => window.held)).toEqual(held);
@@ -66,10 +74,12 @@ test('the page has a language, one main region and one heading', async ({ page, 
   }
 });
 
-for (const [state, fragment] of Object.entries(STATES)) {
+for (const [state, fragment] of NARROW) {
   test(`${state}: no horizontal scrolling at 320 pixels`, async ({ page, load }) => {
+    if (state.startsWith('phone')) await page.addInitScript(PHONE);
     await page.setViewportSize({ width: 320, height: 640 });
     await load(fragment);
+    await page.locator('details').evaluateAll((all) => all.forEach((each) => (each.open = true)));
     const { scroll, client, outside } = await page.evaluate(() => {
       const { scrollWidth: scroll, clientWidth: client } = document.documentElement;
       const outside = [...document.querySelectorAll('main *')]
@@ -84,11 +94,15 @@ for (const [state, fragment] of Object.entries(STATES)) {
 }
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`text contrast is at least 4.5 to 1 (${colorScheme})`, async ({ page, load }) => {
+  for (const [state, fragment] of NARROW) test(`${state}: text contrast is at least 4.5 to 1 (${colorScheme})`, async ({ page, load }) => {
     await page.emulateMedia({ colorScheme });
-    await load(inviteWith());
-    await page.getByRole('button', { name: 'Copy link' }).click();
-    await expect(page.getByRole('status')).not.toBeEmpty();
+    if (state === 'phone') await page.addInitScript(PHONE);
+    await load(fragment);
+    if (state === 'normal') {
+      await page.locator('summary').click();
+      await page.getByRole('button', { name: 'Copy invite' }).click();
+      await expect(page.getByRole('status')).not.toBeEmpty();
+    }
     const ratios = await page.evaluate(() => {
       const parse = (color) => color.match(/[\d.]+/g).map(Number);
       const luminance = (color) => {
@@ -108,7 +122,67 @@ for (const colorScheme of ['light', 'dark']) {
           return { text: element.textContent, ratio: (high + 0.05) / (low + 0.05) };
         });
     });
-    expect(ratios.length).toBeGreaterThan(10);
+    expect(ratios.length).toBeGreaterThan(2);
     expect(ratios.filter(({ ratio }) => ratio < 4.5)).toEqual([]);
+  });
+}
+
+test('every button is at least 44 pixels high', async ({ page, load }) => {
+  for (const fragment of Object.values(STATES)) {
+    await page.goto('about:blank');
+    await load(fragment);
+    await page.locator('details').evaluateAll((all) => all.forEach((each) => (each.open = true)));
+    const heights = await page.locator('.button, summary').evaluateAll((all) => all.map((each) => each.getBoundingClientRect().height));
+    expect(heights.length).toBeGreaterThan(0);
+    for (const height of heights) expect(height).toBeGreaterThanOrEqual(43.5);
+  }
+});
+
+test('the two ways stand side by side, and one above the other on a narrow screen', async ({ page, load }) => {
+  await load(inviteWith());
+  const tops = () => page.locator('.path').evaluateAll((all) => all.map((each) => Math.round(each.getBoundingClientRect().top)));
+  const [left, right] = await tops();
+  expect(left).toBe(right);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const [first, second] = await tops();
+  expect(second).toBeGreaterThan(first);
+});
+
+test('the last of two actions is the one announced', async ({ page, load }) => {
+  await clipboard(page);
+  await load(inviteWith());
+  await page.locator('summary').click();
+  await page.evaluate(() => {
+    document.querySelector('details button').click();
+    document.querySelector('.path button').click();
+  });
+  await expect(page.getByRole('status')).toContainText('Asked your browser');
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('status')).toContainText('Asked your browser');
+});
+
+test.describe('Chinese', () => {
+  test.use({ locale: 'zh-CN' });
+
+  for (const device of ['computer', 'phone']) {
+    test(`${device}: no horizontal scrolling at 320 pixels, and buttons of full height`, async ({ page, load }) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      if (device === 'phone') await page.addInitScript(PHONE);
+      await load(LONG);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const heights = await page.locator('.button').filter({ visible: true }).evaluateAll((all) => all.map((each) => each.getBoundingClientRect().height));
+      expect(heights).toHaveLength(device === 'phone' ? 1 : 2);
+      for (const height of heights) expect(height).toBeGreaterThanOrEqual(43.5);
+    });
+  }
+});
+
+for (const [width, height] of [[1000, 600], [320, 640]]) {
+  test(`what an action did is on screen (${width} by ${height})`, async ({ page, load }) => {
+    await page.setViewportSize({ width, height });
+    await load(inviteWith());
+    await page.getByRole('button', { name: 'Open in Velloc' }).click();
+    await expect(page.getByRole('status')).not.toBeEmpty();
+    await expect(page.getByRole('status')).toBeInViewport({ ratio: 1 });
   });
 }

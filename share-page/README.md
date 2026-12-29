@@ -9,12 +9,12 @@ the history entry of its tab, so that a reload shows the invite again.
 
 | File | What |
 | --- | --- |
-| `index.html`, `style.css`, `icon.svg` | The page. The only texts here are the title and what is shown when the scripts do not run. |
+| `index.html`, `style.css`, `icon.svg` | The page. The only texts here are the name of the product, the title and what is shown when the scripts do not run. |
 | `main.js` | What happens on load: read the fragment, take it out of the address, show a state, try to open Velloc. |
 | `invite.js` | The reader for invite codes. No DOM. |
 | `view.js` | What each state shows. |
-| `strings.js` | Every text the scripts show, and the addresses of the installer and the download page. |
-| `open.js`, `copy.js`, `phone.js` | Opening the `velloc://` link, the clipboard, and telling phones apart. |
+| `strings.js` | Every text the scripts show, in English and Chinese, how dates and amounts are written, and the addresses of the installers and the download page. |
+| `open.js`, `copy.js`, `phone.js` | Opening the `velloc://` link, the clipboard, and telling phones and the systems of computers apart. |
 | `_headers` | The response headers, in the format of Cloudflare Pages. |
 | `vectors/` | Test vectors for the reader. |
 
@@ -34,6 +34,13 @@ and on `localhost`.
 The vectors are written from the specification by `npm run vectors`. The Velloc
 runtime tests its reader with the same file, byte for byte: a change here is
 copied there.
+
+## The installers
+
+`CHANNEL` in `strings.js` says whose installers the page offers: `beta` or
+`stable`. The page asks for no version: each address always gives the newest
+installer. `https://velloc.app/downloads.json` lists what there is for each
+system.
 
 ## Hosting
 
