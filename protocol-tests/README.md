@@ -30,6 +30,7 @@ what to expect.
 
 | Field | Limit of PROTOCOL.md section 7 |
 | --- | --- |
+| `controlDials`, `controlWindowMs` | Control connections made with the right token, per room, and the time they are counted over |
 | `legsPerRoom` | Legs per room, paired or waiting |
 | `legsPerKnock` | Legs per knock value, paired or waiting |
 | `admissionsPerKnock`, `admissionWindowMs` | Admissions per knock value, and the time they are counted over |
@@ -43,7 +44,9 @@ what to expect.
 
 Times are in milliseconds, sizes in bytes. The cases rely on
 `legsPerKnock >= 2`, on `legsPerRoom` not being a multiple of `legsPerKnock`,
-on `admissionsPerKnock > legsPerKnock`, on `firstMessageMs < claimMs`, and on
+on `admissionsPerKnock > legsPerKnock`, on `firstMessageMs < claimMs`, on
+`controlWindowMs` being long enough to connect `controlDials` clients one after
+another, and on
 `pausedKeepMs` being long enough to connect a few clients in half of it.
 
 ## How the cases are written
@@ -76,6 +79,7 @@ inside of a relay and have no case:
 - that a leg id comes from 16 random bytes (its form and that ids differ are
   checked), and that no secret is placed in a URL;
 - the default value of each limit: the cases run with the profile;
+- that a connection which stopped sending heartbeats is taken for dead;
 - that a refusal takes the same time whatever its cause (its close code and
   reason are checked);
 - that a relay whose memory is cleared between events still enforces the

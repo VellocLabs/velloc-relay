@@ -46,26 +46,26 @@ async function scratchDirectory() {
 //
 //   vars       environment variables that override those of wrangler.jsonc.
 //   port       TCP port on 127.0.0.1; 0 picks a free one.
-//   forgetful  run the variant whose rooms forget what they hold in memory
-//              before every event (test/forgetful.mjs).
+//   main       the module to run instead of the deployed one, such as
+//              test/forgetful.mjs.
 //   log        called with each line the Worker logs.
 //
 // Resolves to { port, url, stop }: the port in use, the WebSocket address of
 // the relay, and a function that stops the runtime and removes its files.
-export async function startWorker({ vars = {}, port = 0, forgetful = false, log = () => {} } = {}) {
+export async function startWorker({ vars = {}, port = 0, main = 'src/index.mjs', log = () => {} } = {}) {
   const directory = await scratchDirectory();
   const remove = () => rm(directory, { recursive: true, force: true });
   try {
     const envFile = join(directory, 'vars.env');
     await writeFile(envFile, Object.entries(vars).map(([name, value]) => `${name}=${value}\n`).join(''));
 
-    let config = join(here, 'wrangler.jsonc');
-    if (forgetful) {
-      const settings = JSON.parse(stripComments(await readFile(config, 'utf8')));
-      settings.main = join(here, 'test', 'forgetful.mjs');
-      config = join(directory, 'wrangler.json');
-      await writeFile(config, JSON.stringify(settings));
-    }
+    // What a deploy reads, except for a setting of the deploy itself that the
+    // runtime does not know.
+    const settings = JSON.parse(stripComments(await readFile(join(here, 'wrangler.jsonc'), 'utf8')));
+    settings.main = join(here, main);
+    delete settings.durable_objects.code_update_strategy;
+    const config = join(directory, 'wrangler.json');
+    await writeFile(config, JSON.stringify(settings));
 
     const runtime = spawn(
       require('workerd').default,

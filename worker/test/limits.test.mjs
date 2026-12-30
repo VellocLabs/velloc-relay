@@ -1,5 +1,6 @@
 // The settings of the Worker and the helpers the room relies on.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 import { DEFAULT_LIMITS } from '../../dev-relay/limits.mjs';
@@ -9,7 +10,20 @@ import { ATTACHMENT_BYTES, controlAttachmentBytes, limitsFrom, settingName } fro
 
 // The defaults of the Worker: those of PROTOCOL.md section 7, as the
 // development relay has them, and the Worker's own limits.
-const DEFAULTS = { ...DEFAULT_LIMITS, backlogBytes: 32 * 1024 * 1024, roomBacklogBytes: 64 * 1024 * 1024, connectionsPerRoom: 10_000 };
+const DEFAULTS = {
+  ...DEFAULT_LIMITS,
+  backlogBytes: 32 * 1024 * 1024,
+  roomBacklogBytes: 64 * 1024 * 1024,
+  connectionsPerRoom: 10_000,
+  controlSilentMs: 3 * 60_000,
+  pairedSilentMs: 25 * 60_000,
+  legDials: 1_000,
+  legDialsPerMinute: 120,
+  roomDials: 200,
+  roomDialsPerMinute: 20,
+  addressDials: 1_000,
+  addressDialsPerMinute: 30,
+};
 
 test('limits default to PROTOCOL.md section 7, as in the development relay', () => {
   assert.deepEqual(limitsFrom({}), DEFAULTS);
@@ -63,4 +77,10 @@ test('fitsUtf8 measures a text message in bytes', () => {
 test('stripComments leaves strings alone', () => {
   const text = '// a\n{ "a": "http://x/*y*/", /* b */ "c": "\\"//" } // d';
   assert.deepEqual(JSON.parse(stripComments(text)), { a: 'http://x/*y*/', c: '"//' });
+});
+
+test('wrangler.jsonc sets every limit to its default', async () => {
+  const { vars } = JSON.parse(stripComments(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8')));
+  assert.deepEqual(Object.keys(vars).sort(), Object.keys(DEFAULTS).map(settingName).sort());
+  assert.deepEqual(limitsFrom(vars), DEFAULTS);
 });

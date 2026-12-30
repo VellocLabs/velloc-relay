@@ -1,12 +1,14 @@
 // The limits of PROTOCOL.md section 7 with their defaults. Times are in
 // milliseconds and sizes in bytes.
 export const DEFAULT_LIMITS = Object.freeze({
+  controlDials: 20,
+  controlWindowMs: 10 * 60_000,
   legsPerRoom: 50,
   legsPerKnock: 2,
   admissionsPerKnock: 10,
   admissionWindowMs: 60_000,
   knocksPerRoom: 64,
-  pendingConsumersPerRoom: 16,
+  pendingConsumersPerRoom: 64,
   pendingHostsPerRoom: 64,
   messagesPerSecond: 200,
   messageBurst: 1_000,

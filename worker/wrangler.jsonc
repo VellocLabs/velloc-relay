@@ -14,10 +14,13 @@
 
   // One object per room, addressed by the room in the path. The class is
   // declared with the SQLite storage backend, which the platform requires
-  // for a new class; the relay stores nothing in it but one alarm and the
-  // paused knock value hashes of a room.
+  // for a new class; the relay stores nothing in it but the paused knock
+  // value hashes of a room, until when its sharer is held back, and an alarm.
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }],
+    // A room in use gets a day to fall quiet before a deploy cuts its
+    // connections. Every deploy has to say so again.
+    "code_update_strategy": { "mode": "deferred", "max_delay": 86400 }
   },
   "exports": {
     "Room": { "type": "durable-object", "storage": "sqlite" }
@@ -26,12 +29,14 @@
   // The limits of PROTOCOL.md section 7 with their defaults. Times are in
   // milliseconds and sizes in bytes.
   "vars": {
+    "CONTROL_DIALS": 20,
+    "CONTROL_WINDOW_MS": 600000,
     "LEGS_PER_ROOM": 50,
     "LEGS_PER_KNOCK": 2,
     "ADMISSIONS_PER_KNOCK": 10,
     "ADMISSION_WINDOW_MS": 60000,
     "KNOCKS_PER_ROOM": 64,
-    "PENDING_CONSUMERS_PER_ROOM": 16,
+    "PENDING_CONSUMERS_PER_ROOM": 64,
     "PENDING_HOSTS_PER_ROOM": 64,
     "MESSAGES_PER_SECOND": 200,
     "MESSAGE_BURST": 1000,
@@ -46,7 +51,20 @@
     // Not in PROTOCOL.md: how much may wait in the whole room before no
     // further consumer is admitted, and the connections at which it is reset.
     "ROOM_BACKLOG_BYTES": 67108864,
-    "CONNECTIONS_PER_ROOM": 10000
+    "CONNECTIONS_PER_ROOM": 10000,
+    // How long a control connection and a paired one that have sent heartbeats
+    // may then send nothing before the next dial to the room closes them.
+    "CONTROL_SILENT_MS": 180000,
+    "PAIRED_SILENT_MS": 1500000,
+    // Not in PROTOCOL.md: the dials one address may make at once and per
+    // minute: leg connections, and control and consumer connections, each kind
+    // to one room and to all.
+    "LEG_DIALS": 1000,
+    "LEG_DIALS_PER_MINUTE": 120,
+    "ROOM_DIALS": 200,
+    "ROOM_DIALS_PER_MINUTE": 20,
+    "ADDRESS_DIALS": 1000,
+    "ADDRESS_DIALS_PER_MINUTE": 30
   },
 
   // Keeps the lines the relay writes itself. Invocation logs are off because

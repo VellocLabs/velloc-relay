@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { newKnock, newRoom, paths, profile, scene } from '../lib/harness.mjs';
+import { newKnock, newRoom, paths, profile, scene, sleep } from '../lib/harness.mjs';
 
 // Sends one message each way over a pair and checks it arrives.
 async function expectForwarding({ consumer, leg }) {
@@ -187,5 +187,58 @@ describe('2 control connection', { concurrency: true }, () => {
     await pair.leg.expectClose(1000);
     const next = await s.control(room, [knock], 'next control');
     await next.expectNothing();
+  });
+
+  test('2, 7: control connections over the limit are held back with 4005, and the last one before them stays', async (t) => {
+    const s = scene(t);
+    const { room, knock, control } = await s.room();
+    const first = control.startedAt;
+    let last = control;
+    for (let i = 1; i < profile.controlDials; i += 1) {
+      const next = await s.control(room, [knock], `control ${i + 1}`);
+      await last.expectClose(4409);
+      last = next;
+    }
+    const pair = await s.pair(last, room, knock);
+    let wait;
+    for (const name of ['the first over the limit', 'another one']) {
+      const held = await s.connect(paths.control(room), name);
+      await held.sendJson({ t: 'auth', token: room.token });
+      const { reason } = await held.expectClose(4005);
+      assert.match(reason, /^retry=[1-9][0-9]*$/);
+      wait = Number(reason.slice('retry='.length));
+      assert.ok(wait * 1000 <= profile.controlWindowMs, reason);
+    }
+    // Only the holder of the host token is told.
+    const stranger = await s.connect(paths.control(room), 'stranger');
+    await stranger.sendJson({ t: 'auth', token: newRoom().token });
+    await stranger.expectClose(4401);
+    const malformed = await s.connect(paths.control(room), 'malformed');
+    await malformed.sendJson({ t: 'auth' });
+    await malformed.expectClose(1002);
+
+    await expectForwarding(pair);
+    await last.expectAlive();
+    await sleep(wait * 1000 + 100);
+    assert.ok(performance.now() - first >= profile.controlWindowMs - 100);
+    const next = await s.control(room, [knock], 'control after the wait');
+    await last.expectClose(4409);
+    await expectForwarding(pair);
+    await next.expectAlive();
+  });
+
+  test('2: wrong host tokens do not count toward the limit on control connections', async (t) => {
+    const s = scene(t);
+    const room = newRoom();
+    const attempt = async (_, i) => {
+      const wrong = await s.connect(paths.control(room), `wrong control ${i + 1}`);
+      await wrong.sendJson({ t: 'auth', token: newRoom().token });
+      await wrong.expectClose(4401);
+    };
+    // As many at a time as may be without a first message.
+    for (let done = 0; done <= profile.controlDials; done += profile.pendingHostsPerRoom) {
+      await Promise.all(Array.from({ length: profile.pendingHostsPerRoom }, attempt));
+    }
+    await s.control(room, [newKnock()]);
   });
 });

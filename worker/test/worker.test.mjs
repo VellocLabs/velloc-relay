@@ -92,7 +92,7 @@ test('with a setting that is not valid every route is answered 503 with an empty
   }
 });
 
-test('a deadline closes its connection without another event in the room', async (t) => {
+test('a deadline closes its connection at the next event in the room, and nothing wakes the room for it', async (t) => {
   const firstMessageMs = 300;
   const claimMs = 700;
   await workerFor(t, { FIRST_MESSAGE_MS: firstMessageMs, CLAIM_MS: claimMs });
@@ -104,14 +104,16 @@ test('a deadline closes its connection without another event in the room', async
     consumer: await s.connect(paths.consumer(room), 'idle consumer'),
     leg: await s.connect(paths.leg(room, newLegId()), 'idle leg'),
   };
-  for (const [role, code] of [['control', 4401], ['consumer', 1002], ['leg', 4401]]) {
-    const closed = await idle[role].expectClose(code, firstMessageMs + 2000);
-    assert.ok(closed.at - idle[role].startedAt >= firstMessageMs, `${role} closed before the limit`);
-  }
+  await sleep(firstMessageMs + 300);
+  for (const one of Object.values(idle)) await one.expectAlive();
+  await s.roomEvent(room);
+  for (const [role, code] of [['control', 4401], ['consumer', 1002], ['leg', 4401]]) await idle[role].expectClose(code);
 
   const { consumer, legId } = await s.admit(control, room, knock);
-  const closed = await consumer.expectClose(4002, claimMs + 2000);
-  assert.ok(closed.at - consumer.startedAt >= claimMs, 'consumer closed before the limit');
+  await sleep(claimMs + 300);
+  await consumer.expectAlive();
+  await s.roomEvent(room);
+  await consumer.expectClose(4002);
   await control.expectJson({ t: 'closed', leg: legId });
   await control.expectAlive();
 });
@@ -134,7 +136,7 @@ test('paused knock values outlast an object that has left memory, with and witho
   await control.expectAlive();
 });
 
-test('the deadline of a connection and the end of the paused list each keep their alarm', async (t) => {
+test('the end of the paused list keeps its alarm while connections come and go', async (t) => {
   const firstMessageMs = 300;
   const pausedKeepMs = 1500;
   await workerFor(t, { FIRST_MESSAGE_MS: firstMessageMs, PAUSED_KEEP_MS: pausedKeepMs });
@@ -146,17 +148,20 @@ test('the deadline of a connection and the end of the paused list each keep thei
   await control.expectClose(1000);
   const left = performance.now();
 
-  // The alarm fires for this connection, whose end leaves the room without
-  // any, and the paused list is still there.
   const idle = await s.connect(paths.consumer(room), 'idle consumer');
-  await idle.expectClose(1002, firstMessageMs + 1000);
+  await sleep(firstMessageMs + 100);
   await s.refusePaused(room, paused);
+  await idle.expectClose(1002);
   await sleep(left + pausedKeepMs + 250 - performance.now());
   await s.refuse(room, paused);
 
   // A room whose storage was cleared starts again like a new one.
-  const again = await s.connect(paths.consumer(room), 'idle consumer after');
-  await again.expectClose(1002, firstMessageMs + 1000);
+  await s.refusePaused(room, paused, 'consumer after').then(
+    () => assert.fail('still paused'),
+    () => {},
+  );
+  const knock = newKnock();
+  await s.pair(await s.control(room, [knock]), room, knock);
 });
 
 test('a message over what the platform delivers closes its connection 1009 and the other side 1000', async (t) => {
@@ -226,6 +231,8 @@ test('a connection that never answers its close counts for nothing and disturbs 
   const silent = [];
   for (let i = 0; i < pendingConsumersPerRoom + 3; i += 1) silent.push(await silentClient(worker, paths.consumer(room)));
   t.after(() => silent.forEach(({ socket }) => socket.destroy()));
+  await sleep(400);
+  await s.roomEvent(room);
   const codes = [];
   for (const { frame } of silent) {
     const bytes = await frame;
@@ -257,6 +264,8 @@ test('what a closed connection goes on sending disturbs nobody, however much it 
   const { room, knock, control } = await s.room();
   const { consumer, leg } = await s.pair(control, room, knock);
   const { socket, frame } = await silentClient(worker, paths.consumer(room));
+  await sleep(300);
+  await s.roomEvent(room);
   await frame;
   const message = Buffer.from([0x81, 0x81, 0, 0, 0, 0, 0x78]);
   socket.write(Buffer.concat(Array(2_000).fill(message)));
@@ -273,7 +282,7 @@ test('a room with too many connections that its clients do not let go of is rese
   const held = [];
   t.after(() => held.forEach(({ socket }) => socket.destroy()));
   while (held.length < connections - 1) held.push(await silentClient(worker, paths.leg(room, newLegId())));
-  await Promise.all(held.map(({ frame }) => frame));
+  await sleep(300);
   await control.expectAlive();
   assert.deepEqual(await request(paths.consumer(room)), { status: 503, body: '' });
   await control.expectClose(1006);

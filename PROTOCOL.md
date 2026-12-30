@@ -48,7 +48,9 @@ is, and what it may do, only inside their own channel.
 ## 1. Routes
 
 All three are WebSocket upgrades. Anything else, and any path that does not
-match exactly, is answered `404` with an empty body. A request with a query
+match exactly, is answered `404` with an empty body. A deployment may answer
+`429` to an address that dials too often; a browser shows that as a connection
+that failed, and a client goes on with its own steps. A request with a query
 string does not match.
 
 ```
@@ -82,6 +84,18 @@ list (below) belongs to the room and stays. Legs already paired are not affected
 waiting to be claimed stays claimable; the new control connection gets no
 `open` for it.
 
+A room accepts 20 control connections with the right token in 10 minutes,
+counted from the first of them. Until those 10 minutes are over, a further one
+is **held back**: its first message is answered with the close `4005` instead
+of `ready`, and the reason of that close is `retry=<seconds>`, the whole number
+of seconds to wait, from 1 to 600. This stops a sharer whose connection is
+accepted and lost again and again. The token is checked first: a wrong one
+closes `4401` and counts for nothing, so nobody else can have a sharer held
+back, and nobody else is told. A connection that is held back does not count, so trying again does not make the wait longer; the control connection
+there is, and all legs, stay. A client dials again after the longer of that time
+and its own step, and takes a reason it cannot read as 300 seconds. A relay may
+lose the count when it clears its memory.
+
 After `ready` the sharer may send, at any time:
 
 ```
@@ -99,8 +113,8 @@ A paused knock value is not admitted, and a consumer that shows it is told so
 (section 3). The paused list belongs to the room and not to the control
 connection. It stays when that connection closes or is replaced, until the next
 `knocks`, and is forgotten once the room has had no control connection for 7
-days. A relay that restarts, or that loses a control connection without seeing
-it close, may forget it sooner.
+days, or up to a day sooner. A relay that restarts, or that loses a control
+connection without seeing it close, may forget it sooner.
 
 The relay sends on the control connection:
 
@@ -204,6 +218,12 @@ clients' own channel sends only binary messages after `paired`.
 This lets a hosted relay answer heartbeats without waking the code that holds
 the room.
 
+A client sends it at least every 60 seconds on a control connection and at
+least every 10 minutes on a paired one. A connection that has sent it and then
+sends no further one for 3 minutes (control) or 25 minutes (paired) may be taken
+for dead and closed `1001`, by the next event of the room after that; a relay
+may count other messages too. One that has never sent it is not.
+
 ## 7. Limits
 
 An implementation enforces these and makes each one a setting, except the
@@ -212,11 +232,12 @@ first: section 2 depends on a room having exactly one control connection.
 | Limit | Default |
 | --- | --- |
 | Control connections per room | 1 |
+| Control connections with the right token, per room | 20 per 10 minutes |
 | Legs per room, paired or waiting | 50 |
 | Legs per knock value, paired or waiting | 2 |
 | Admissions per knock value | 10 per minute |
 | Knock values per room, admitted and paused together | 64 |
-| Consumer connections that have not sent their first message, per room | 16 |
+| Consumer connections that have not sent their first message, per room | 64 |
 | Control and leg connections that have not sent their first message, per room | 64 |
 | Messages one connection sends, heartbeats aside | 200 per second, 1000 at once |
 | Time to send the first message | 5 s |
@@ -239,7 +260,9 @@ first: section 2 depends on a room having exactly one control connection.
   and no later than the next event for the room after it. Each waiting
   connection carries its own deadline, so a relay whose memory is cleared
   between events still enforces it. A paused list past its time is no longer
-  used, also if the relay has not deleted it yet.
+  used, also if the relay has not deleted it yet. The next event may be long in
+  coming, so a client has a time limit of its own for `ready` and for `paired`;
+  15 seconds suit both.
 - A deployment should also limit connections per source address in front of
   the room.
 
@@ -247,13 +270,14 @@ first: section 2 depends on a room having exactly one control connection.
 
 | Code | From | Meaning | A client should |
 | --- | --- | --- | --- |
-| `1000`, `1001`, `1006` | either | normal or abnormal disconnect | retry |
+| `1000`, `1001`, `1006`, `1011` | either | normal or abnormal disconnect | retry |
 | `1002` | relay | protocol error, or no first message | not retry the same way |
 | `1009` | relay | message too large | not retry the same message |
 | `4001` | relay | a consumer cannot be let in right now, or a silent connection made room for a new one | retry slowly |
 | `4002` | relay | the sharer did not claim the leg in time | retry |
 | `4003` | relay | the sharer paused this knock value | show it, retry slowly |
 | `4004` | relay | too many messages | retry slowly |
+| `4005` | relay | too many control connections; the reason is `retry=<seconds>` | retry after that time (section 2) |
 | `4401` | relay | wrong or missing host token | not retry |
 | `4404` | relay | unknown leg | not retry |
 | `4409` | relay | replaced by a newer control connection | not retry by itself |
@@ -269,18 +293,22 @@ handshake.
 
 ## 9. What the relay keeps and sees
 
-One thing about a room outlives its connections: the hashes of its paused knock
+One lasting thing about a room outlives its connections: the hashes of its paused knock
 values, with the time at which they are forgotten, at most 7 days after the
-sharer was last connected. A hosted relay may keep them in storage. A room
-without paused knock values leaves nothing behind.
+sharer was last connected. A hosted relay may keep them in storage, and beside
+them, while a sharer is held back, the time at which that ends. Any other room
+leaves nothing behind.
 
 Everything else is kept only while connections exist: the connections, their
 roles, their leg ids, their deadlines, the list of admitted knock value hashes
 and the admission counts; and the IP address and country of a consumer, until
 its first message if that does not ask for them, and until it is paired or
 closed if it does. A relay that restarts forgets it; clients reconnect.
-A hosted relay may keep one wake-up time per room to enforce the time limits;
-it keeps no other room data.
+A hosted relay may keep one wake-up time per room to delete what it stored;
+it keeps no other room data. To limit the dials of one address it may count
+them in memory, never in storage or a log, under that address and the room. It
+forgets an address that has not dialled for an hour with the next dial it
+handles, and all of them when its memory is cleared.
 
 Logs hold no message content, no token and no knock value: at most the first 8
 characters of a room, connection counts and byte counts.

@@ -24,8 +24,8 @@ fills in or decides the following; everything else stays as it is.
 | `durable_objects`, `exports` | file | Leave. The first deploy creates the class with the SQLite storage backend, which the platform requires for a new class and which the Free plan also offers. |
 | `compatibility_date` | file | Leave, or raise it after running the tests on the new date. |
 | Logs | `observability` | On, with invocation logs off. See [Logs](#logs) before changing it. |
-| `durable_objects.code_update_strategy` | file, not set | The platform's default applies: a room that is in use keeps the old code for up to 300 seconds after a deploy and is then reset, which drops its connections. A room that hibernates first keeps them. |
-| Connections per source address | a rule of the zone, outside this file | PROTOCOL.md section 7 asks a deployment for it; the Worker does not do it. Limit the connections one address may have open at a time, not only how fast it opens them: see [Beyond the protocol](#beyond-the-protocol). |
+| `durable_objects.code_update_strategy` | file | `deferred` with `max_delay` 86400, the most the platform allows: a room that is in use keeps the old code until it falls quiet, for up to a day after a deploy, and is reset only then, which drops its connections. A room that hibernates first keeps them. It holds for one deploy and has to be in the configuration of each. A deploy or rollback that must reach every room soon needs its own: `wrangler rollback --durable-objects-code-update-mode "deferred 30s"`. The local runtime does not know the setting and is started without it. |
+| Connections per source address | a rule of the zone, outside this file | PROTOCOL.md section 7 asks a deployment for it. The Worker limits only the dials of an address, in each of its copies ([Dials of one address](#dials-of-one-address)), and each one it turns away is still a request. Limit the connections one address may have open at a time, not only how fast it opens them: see [Beyond the protocol](#beyond-the-protocol). |
 
 Deploy from this directory with Wrangler, which is not among the dependencies
 here because its own dependencies are not all under the licences this
@@ -44,11 +44,12 @@ bytes. A variable that is left out keeps its default.
 
 | Variable | Limit of PROTOCOL.md section 7 | Default |
 | --- | --- | --- |
+| `CONTROL_DIALS`, `CONTROL_WINDOW_MS` | Control connections made with the right token, per room, and the time they are counted over | 20 per 600000 |
 | `LEGS_PER_ROOM` | Legs per room, paired or waiting | 50 |
 | `LEGS_PER_KNOCK` | Legs per knock value, paired or waiting | 2 |
 | `ADMISSIONS_PER_KNOCK`, `ADMISSION_WINDOW_MS` | Admissions per knock value, and the time they are counted over | 10 per 60000 |
 | `KNOCKS_PER_ROOM` | Knock values per room, admitted and paused together | 64 |
-| `PENDING_CONSUMERS_PER_ROOM` | Consumer connections that have not sent their first message, per room | 16 |
+| `PENDING_CONSUMERS_PER_ROOM` | Consumer connections that have not sent their first message, per room | 64 |
 | `PENDING_HOSTS_PER_ROOM` | Control and leg connections that have not sent their first message, per room | 64 |
 | `MESSAGES_PER_SECOND`, `MESSAGE_BURST` | Messages one connection sends: the rate, and how many at once | 200, 1000 |
 | `FIRST_MESSAGE_MS` | Time to send the first message | 5000 |
@@ -59,6 +60,11 @@ bytes. A variable that is left out keeps its default.
 | `BACKLOG_BYTES` | Not in PROTOCOL.md: how much may wait to be sent to one side of a pair before a further message for it ends the pair | 33554432 |
 | `ROOM_BACKLOG_BYTES` | Not in PROTOCOL.md: how much may wait to be sent in the whole room, to closed connections too, before no further consumer is admitted | 67108864 |
 | `CONNECTIONS_PER_ROOM` | Not in PROTOCOL.md: the connections of a room, closed ones the client has not let go of included, at which the room is reset | 10000 |
+| `CONTROL_SILENT_MS` | Silence after which a control connection that has sent heartbeats is taken for dead | 180000 |
+| `PAIRED_SILENT_MS` | The same for a paired connection | 1500000 |
+| `LEG_DIALS`, `LEG_DIALS_PER_MINUTE` | Not in PROTOCOL.md: leg dials from one address, at once and given back per minute | 1000, 120 |
+| `ROOM_DIALS`, `ROOM_DIALS_PER_MINUTE` | Not in PROTOCOL.md: control dials, and apart from them consumer dials, from one address to one room, at once and given back per minute | 200, 20 |
+| `ADDRESS_DIALS`, `ADDRESS_DIALS_PER_MINUTE` | Not in PROTOCOL.md: the same to all rooms, at once and given back per minute | 1000, 30 |
 
 A value must be a positive integer. The two sizes cannot be over 32 MiB, the
 largest message the platform delivers to an object. `KNOCKS_PER_ROOM` and
@@ -71,7 +77,8 @@ valid the Worker answers every upgrade `503` and logs which one.
 ### Logs
 
 The room writes one line when a connection comes or goes: the first 8
-characters of the room and the counts of its connections. It writes no byte
+characters of the room and the counts of its connections. Nothing is written
+for a dial that the Worker turns away, and an address never is. It writes no byte
 counts, since keeping them across hibernation would mean rewriting an
 attachment for every forwarded message.
 
@@ -92,21 +99,31 @@ outlive them:
 | Stage of a connection, its deadline, the hash a consumer was admitted with | Attachment of the connection |
 | List of admitted knock value hashes, and the admission times of each | Attachment of the control connection; both go when it is replaced or closes |
 | Paused knock value hashes, and the time at which they are forgotten | One record in the storage of the object, only while there are any |
-| The earliest of the deadlines of the connections and the end of that record | One alarm |
+| How many control connections the sharer has made, and since when | Attachment of the control connection, and memory for the moment between two of them |
+| Until when the sharer is held back | A second record, only while it is |
+| The earlier of the ends of the two records | One alarm |
 
-Time limits are deadlines in attachments. They are checked before every event
-of the room, and one alarm at the earliest of them closes a connection that
-is due when nothing else happens in the room. A timer was not used: a pending
-`setTimeout` keeps an object from hibernating, so the object is billed for as
-long as the timer runs, and a timer is lost with the object's memory. Deadlines
-checked only on the next event would cost nothing, but would leave a consumer
-whose leg is never claimed waiting until something else happened in the room.
-When the last connection of a room goes and it has no paused knock value, the
-alarm and everything else stored for the object are deleted.
+Time limits are deadlines in attachments, checked before every event of the
+room and by nothing else. An alarm for them would cost every connection a
+request and a row, although nearly all are done in time; a timer would keep the
+object from hibernating. A connection past its deadline in a room where nothing
+happens costs nothing and keeps nobody out, since whoever comes next is the
+event that closes it. The clients have their own limits for an answer. Should
+the room fail while it reads a first message, it closes that connection `1011`.
 
-The record of paused knock values is written when `knocks` changes them and
-when the control connection leaves, each time with an end `PAUSED_KEEP_MS`
-later. When the alarm finds the record past its end, it moves the end on if the
+A computer that vanishes without closing leaves connections that look open. At
+each dial and each alarm the room compares when the runtime last answered a
+heartbeat on a connection with the two silence limits, and closes `1001` what
+is past them. One that never sent a heartbeat is left alone.
+
+A room with neither record has nothing stored, so nothing has to be deleted
+when its last connection goes.
+
+The record of paused knock values is written when `knocks` changes them, with
+an end `PAUSED_KEEP_MS` later. When the control connection leaves, the end is
+moved on only if that is worth more than a seventh of the time (a day), so a
+sharer that comes and goes writes once a day. When the alarm finds the record
+past its end, it moves the end on if the
 room has a control connection and deletes the record otherwise. There is no
 record without an alarm, so none is left behind when a deploy or a failure
 drops the connections without a close event; the time then counts from the last
@@ -127,20 +144,70 @@ From the platform's documentation as read in December 2026; the pull request
 that added this directory links each statement.
 
 - A connection is one request to the Worker and one to the object. It writes
-  the alarm (one row written) unless an earlier alarm already covers its
-  deadline, and that alarm later runs once (one request).
+  nothing and sets no alarm.
 - A relay message or a forwarded message arriving at the object wakes it and
   counts as one twentieth of a request. Sending is not billed, and neither is
   transfer.
 - A heartbeat costs nothing and wakes nothing.
 - Duration is billed only while the object handles an event: between events it
   can hibernate, and an object that can is not billed.
-- When the last connection of a room goes, deleting what is stored counts as
-  rows written.
 - A room with paused knock values writes their record, and an alarm if none is
-  early enough, when they change, when the sharer disconnects, and once per
-  `PAUSED_KEEP_MS` while the sharer stays connected. A consumer that is refused
-  may read it (one row).
+  early enough, when they change, at most once a day when the sharer
+  disconnects, and once per `PAUSED_KEEP_MS` while the sharer stays connected.
+- A control connection, and a consumer that is refused, may read the two
+  records.
+
+Counted in the local runtime by [test/cost.test.mjs](test/cost.test.mjs), which
+fails when one of them changes. Requests to the object include a twentieth for
+each message and one for each alarm that runs; rows are the storage calls that
+write or delete.
+
+| Step | Worker requests | Object requests | Rows |
+| --- | --- | --- | --- |
+| Sharer connects, `auth` and `knocks` | 1 | 1.1 | 0 (2 when a share is newly paused) |
+| Consumer connects and is paired, the leg included | 2 | 2.1 | 0 |
+| Consumer refused, whether or not the sharer is there | 1 | 1.05 | 0 |
+| Wrong host token | 1 | 1.05 | 0 |
+| Connection that never speaks | 1 | 1 | 0 |
+| Standing connections, heartbeats, a connection that closes | 0 | 0 | 0 |
+| 20 forwarded messages | 0 | 1 | 0 |
+| Control connection that is held back | 1 | 1.05 | 0; for the first one 2, and 1 request and 2 rows when its time is over |
+| Dial over the limit of its address | 1 | 0 | 0 |
+
+## Dials of one address
+
+Allowances kept in the memory of a copy of the Worker
+([src/door.mjs](src/door.mjs)). Control and consumer dials have two each: 200
+at once to one room and 20 more a minute, and 1000 to all rooms and 30 more a
+minute. Leg dials have one: 1000 and 120 more a minute. Past any of them the
+upgrade is answered `429` and reaches no room. A browser shows that as a failed
+connection, after which a client goes on with its own steps; it is never a
+final answer.
+
+- The sizes are for many honest people behind one address who all return at
+  once: a hundred sharers that are also guests of three others, each trying
+  three times, make 900 consumer dials. A full room of 50 legs is 50 leg dials.
+- The rates are for what goes on afterwards: a guest without a direct way
+  dials about 6 times an hour, so 30 a minute carry 300 of them.
+- Every consumer a room admits makes the sharer dial a leg, 10 a minute for one
+  knock value. The wider limit for legs keeps guests who knock without pause
+  from using it up for the others: that would take more than 12 of them.
+- All dials count, not only refused ones: the Worker does not learn how a room
+  answers a first message, and asking would cost the request to be saved.
+- The kinds are apart so that a consumer cannot use up what a sharer behind the
+  same address needs to connect. Within one kind, somebody who dials without
+  pause does slow others behind the same address, as with any limit by address.
+- There is no such limit for a whole room: strangers who know its name could
+  then keep its sharer and its guests out. For the same reason only control
+  connections with the right token count toward `CONTROL_DIALS`.
+- A sharer that is held back is told so by its room, at the cost of a dial. The
+  Worker could answer it from memory, but a Worker cannot be rid of a client
+  that ignores a close, and what such a client sends would weigh on every room.
+- The first 64 bits of an IPv6 address count as one address.
+- The platform runs many copies of the Worker and may end one at any time, so
+  the real limits are looser. They bound faulty clients and what one address
+  costs in requests to objects. They do not save requests to the Worker, which
+  only a rule in front of it can.
 
 ## Running and testing it here
 
@@ -152,17 +219,19 @@ npm test
 npm start -- --port 8787 --limits ../protocol-tests/profile.json
 ```
 
-[local.mjs](local.mjs) starts the Worker in workerd from `wrangler.jsonc`
-itself, so the tests read the file a deploy reads. `npm test` runs:
+[local.mjs](local.mjs) starts the Worker in workerd with the settings of
+`wrangler.jsonc`, so the tests read the file a deploy reads. `npm test` runs:
 
 1. [run-cases.mjs](run-cases.mjs): the protocol cases with the limits of
-   `protocol-tests/profile.json`, twice. The second time every room forgets
+   `protocol-tests/profile.json`, against two Workers at the same time. In the
+   second one every room forgets
    what it holds in memory before each event
    ([test/forgetful.mjs](test/forgetful.mjs)), which shows that a room rebuilds
    everything it needs from its connections and its storage.
 2. [test/](test/): the settings, the default limits, the largest settings an
-   attachment allows, deadlines that pass with no other event in the room,
-   paused knock values of a room that has left memory, a side of a pair that
+   attachment allows, deadlines that pass with no other event in the room, the
+   guards against dials that cost too much and that they let honest clients in,
+   what each step costs, computers that vanish, paused knock values of a room that has left memory, a side of a pair that
    takes nothing, and connections that never answer their close or go on
    sending after it.
 

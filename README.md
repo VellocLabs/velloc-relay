@@ -14,7 +14,8 @@ see can be checked:
 
 - It has no accounts. Once the connections of a room are gone it keeps nothing
   about it but the hashes of the secrets the sharer has paused, for at most 7
-  days after the sharer was last connected.
+  days after the sharer was last connected, and for at most 10 minutes that a
+  sharer which kept reconnecting has to wait.
 - It holds no provider credentials and no keys of either client.
 - Everything it forwards is encrypted end to end between the two clients. It
   cannot read a request or a reply, and it cannot answer in a client's place.

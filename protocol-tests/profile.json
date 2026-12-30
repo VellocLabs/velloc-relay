@@ -1,4 +1,6 @@
 {
+  "controlDials": 20,
+  "controlWindowMs": 8000,
   "legsPerRoom": 5,
   "legsPerKnock": 2,
   "admissionsPerKnock": 4,
@@ -8,8 +10,8 @@
   "pendingHostsPerRoom": 4,
   "messagesPerSecond": 100,
   "messageBurst": 400,
-  "firstMessageMs": 1500,
-  "claimMs": 2000,
+  "firstMessageMs": 2500,
+  "claimMs": 4500,
   "pausedKeepMs": 3000,
   "forwardedMessageBytes": 262144,
   "relayMessageBytes": 4096

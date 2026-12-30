@@ -71,6 +71,21 @@ export async function createRelay({
   // room (64 hexadecimal characters) -> room state
   const rooms = new Map();
 
+  // room id -> { count, since }: its control connections since that time.
+  // Apart from the rooms, which go with their last connection.
+  const controlDials = new Map();
+
+  // Section 2: counts a control connection that has shown the host token.
+  // Returns 0, or the milliseconds for which the sharer is held back.
+  function countControl(id) {
+    const now = performance.now();
+    for (const [other, { since }] of controlDials) if (now - since >= limits.controlWindowMs) controlDials.delete(other);
+    const dials = controlDials.get(id) ?? { count: 0, since: now };
+    if (dials.count >= limits.controlDials) return dials.since + limits.controlWindowMs - now;
+    controlDials.set(id, { count: dials.count + 1, since: dials.since });
+    return 0;
+  }
+
   function roomFor(id) {
     let room = rooms.get(id);
     if (!room) {
@@ -153,11 +168,11 @@ export async function createRelay({
     if (conn.leg) endLeg(room, conn.leg, conn, peerCode);
   }
 
-  // Closes a connection from the relay's side with `code`.
-  function closeByRelay(conn, code) {
+  // Closes a connection from the relay's side with `code` and `reason`.
+  function closeByRelay(conn, code, reason) {
     finish(conn, 1000);
     if (conn.ws.isPaused) conn.ws.resume();
-    conn.ws.close(code);
+    conn.ws.close(code, reason);
   }
 
   // Removes a leg, closes the side other than `from` with `peerCode`, and
@@ -204,6 +219,8 @@ export async function createRelay({
       const token = readAuth(message);
       if (!token) return closeByRelay(conn, 1002);
       if (!tokenOpensRoom(token, room)) return closeByRelay(conn, 4401);
+      const wait = countControl(room.id);
+      if (wait > 0) return closeByRelay(conn, 4005, `retry=${Math.ceil(wait / 1000)}`);
       conn.cancelDeadline();
       conn.authenticated = true;
       const previous = room.control;
