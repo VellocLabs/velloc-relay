@@ -148,6 +148,28 @@ test('the two ways stand side by side, and one above the other on a narrow scree
   expect(second).toBeGreaterThan(first);
 });
 
+for (const width of [1280, 830, 704, 703, 390]) {
+  test(`the labels of the two ways are on one line (${width} wide)`, async ({ page, load }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await load(inviteWith());
+    const lines = await page.locator('.path .button').evaluateAll((all) =>
+      all.map((each) => {
+        const range = document.createRange();
+        range.selectNodeContents(each);
+        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+      }),
+    );
+    expect(lines).toEqual([1, 1]);
+  });
+}
+
+test('the buttons of the two ways are at the same height, also when one has more text above', async ({ page, load }) => {
+  await load(inviteWith());
+  await page.locator('.path h2 + .note').last().evaluate((hint) => hint.append(' More words that need a second line.'));
+  const tops = await page.locator('.path .button').evaluateAll((all) => all.map((each) => Math.round(each.getBoundingClientRect().top)));
+  expect(tops[0]).toBe(tops[1]);
+});
+
 test('the last of two actions is the one announced', async ({ page, load }) => {
   await clipboard(page);
   await load(inviteWith());

@@ -6,12 +6,12 @@ const COPY = 'Copy invite';
 const WINDOWS = 'Download for Windows';
 const UBUNTU = 'Download for Ubuntu';
 const DOWNLOADS = 'Other versions and systems';
-const HELP = 'Nothing happened?';
+const HELP = "Invite didn't appear in Velloc Code?";
 const GET = 'Get Velloc Code';
-const WHAT = "Velloc Code is an AI coding agent that runs on your computer. With this invite you can use Mira's models in it, without a key of your own.";
-const UNCHECKED = 'This is what the invite says. The name is what the sender typed, so accept invites only from people you know.';
+const WHAT = "Use Mira's models in Velloc Code, without an API key of your own.";
+const UNCHECKED = 'Details come from the invite, the name from the sender. Accept only from people you know.';
 const PRIVACY =
-  'This page reads the invite in your browser and sends it nowhere. It cannot tell whether the invite is still free. Velloc Code checks that when you accept.';
+  'This page reads the invite in your browser and sends it nowhere. Velloc Code checks whether it is still available when you accept.';
 const ABOUT = ['About Velloc Code', 'Velloc Code is an AI coding agent that runs on your computer.', GET];
 
 test.use({ userAgent: AGENTS.windows });
@@ -45,19 +45,20 @@ test('computer: shows the invite and both ways to use it', async ({ page, load }
     WHAT,
     'Models',
     'Alder Large, Alder Small and 3 more',
-    'Allowance',
-    'About $12.3456 of use a day',
+    'Daily allowance',
+    'About $12.3456',
     'Accept by',
     'January 9, 2027',
     UNCHECKED,
-    'I have Velloc Code',
+    'Already have Velloc Code?',
+    'Look at the invite and accept it in the app.',
     OPEN,
-    'Your browser asks first. Nothing is added until you accept in Velloc Code.',
-    "I'm new to Velloc Code",
+    'Your browser asks for permission first. Nothing is added until you accept in Velloc Code.',
+    'New to Velloc Code?',
+    'An AI coding agent for your computer.',
     WINDOWS,
-    'Download and install it.',
-    'Start Velloc Code. It shows this invite by itself.',
-    "If it doesn't, come back here and choose Open in Velloc Code.",
+    'Install and start Velloc Code.',
+    'This invite appears by itself.',
     DOWNLOADS,
     HELP,
     PRIVACY,
@@ -75,6 +76,7 @@ test('the help is folded and holds the copy button', async ({ page, load }) => {
   await page.locator('summary').click();
   await expect(page.getByRole('button', { name: COPY })).toBeVisible();
   expect(await page.locator('details li').allTextContents()).toEqual([
+    'If you just installed Velloc Code, come back here and choose Open in Velloc Code.',
     'Open the link from the message in a regular browser such as Edge or Chrome. Browsers built into chat apps often cannot start Velloc Code.',
     'Update Velloc Code if it is old, then try again.',
     'Or copy the invite, then close Velloc Code and start it again. It finds the invite when it starts.',
@@ -120,13 +122,13 @@ for (const [system, title] of [
 
 test('the smallest invite', async ({ page, load }) => {
   await load(inviteWith({ n: 'M', m: [], mc: 0, a: 0, p: 1 }));
-  expect(await facts(page)).toMatchObject({ Models: '0 models', Allowance: 'About $0.00 of use a day' });
+  expect(await facts(page)).toMatchObject({ Models: '0 models', 'Daily allowance': 'About $0.00' });
 });
 
 test('one model, and the largest date', async ({ page, load }) => {
   await load(inviteWith({ m: ['Alder'], mc: 1, a: 100_000_000, u: 2 ** 40 }));
   const shown = await facts(page);
-  expect(shown).toMatchObject({ Models: 'Alder', Allowance: 'About $10,000.00 of use a day' });
+  expect(shown).toMatchObject({ Models: 'Alder', 'Daily allowance': 'About $10,000.00' });
   expect(shown['Accept by']).toMatch(/36812/);
 });
 
@@ -191,12 +193,12 @@ test.describe('Chinese', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await expect(page).toHaveTitle('Velloc Code 邀请');
     await expect(page.locator('h1')).toHaveText('Mira 把 AI 模型共享给你用');
-    expect(await controls(page)).toEqual(['在 Velloc Code 中打开', '下载 Windows 版', '其他版本和系统', '没有反应？']);
+    expect(await controls(page)).toEqual(['在 Velloc Code 中打开', '下载 Windows 版', '其他版本和系统', '邀请没有在 Velloc Code 里出现？']);
     expect(await facts(page)).toEqual({
       模型: 'Alder Large、Alder Small，另有 3 个',
-      用量: '每天约 $5.00',
+      每日用量: '约 $5.00',
       接受期限: '2027年1月15日前',
-      '你要告诉 Mira': '你的操作系统、你所在的国家',
+      'Mira 会看到': '你的操作系统、你所在的国家',
     });
   });
 
@@ -269,7 +271,7 @@ for (const [device, { userAgent, script }] of Object.entries(PHONES)) {
 
 test('says what the sharer asks for, and nothing when they ask for nothing', async ({ page, load }) => {
   await load(inviteWith({ n: 'Mira', w: ['system', 'device', 'country', 'ip'] }));
-  const label = 'You tell Mira';
+  const label = 'Mira will see';
   expect((await facts(page))[label]).toBe('your operating system, a code for your computer, your country, your IP address');
   // The same page takes the new link.
   await load(inviteWith({ n: 'Mira' }));
