@@ -43,7 +43,7 @@ export function phone(snapshot, actions) {
     ...details(snapshot),
     box('section', 'box', element('h2', strings.phoneTitle), note(strings.phone), copy),
     status.region,
-    note(strings.privacy),
+    iconNote('shield', strings.privacy),
   ];
 }
 
@@ -65,17 +65,17 @@ export function computer(snapshot, system, actions) {
     box(
       'div',
       'paths',
-      box('section', 'path', element('h2', strings.haveVelloc), open, note(strings.openHint)),
+      box('section', 'path first', element('h2', strings.haveVelloc), note(strings.haveHint), open, note(strings.openHint)),
       box('section', 'path', ...getting(system, actions, status), newTab(strings.downloads, strings.downloadsLabel)),
     ),
     status.region,
     element(
       'details',
       element('summary', strings.nothingHappened),
-      element('ul', ...[strings.helpBrowser, strings.helpUpdate, strings.helpCopy].map((each) => element('li', each))),
+      element('ul', ...[strings.helpOpen, strings.helpBrowser, strings.helpUpdate, strings.helpCopy].map((each) => element('li', each))),
       copyButton(actions, status),
     ),
-    note(strings.privacy),
+    iconNote('shield', strings.privacy),
   ];
 }
 
@@ -87,20 +87,24 @@ function details(snapshot) {
       avatar(snapshot.n),
       element('div', element('h1', ...strings.inviteTitle(name(snapshot.n))), note(...strings.whatItIs(name(snapshot.n)))),
     ),
-    element(
-      'dl',
-      ...fact([strings.models], models(snapshot)),
-      ...fact([strings.allowance], [strings.allowanceValue(formatAmount(snapshot.a))]),
-      ...fact([strings.acceptBy], [strings.acceptByValue(formatDay(snapshot.u))]),
-      ...(snapshot.w ? fact(strings.asks(name(snapshot.n)), [asked(snapshot.w)]) : []),
+    box(
+      'div',
+      'offer',
+      element(
+        'dl',
+        fact([strings.models], models(snapshot)),
+        fact([strings.allowance], [strings.allowanceValue(formatAmount(snapshot.a))]),
+        fact([strings.acceptBy], [strings.acceptByValue(formatDay(snapshot.u))]),
+        ...(snapshot.w ? [fact(strings.asks(name(snapshot.n)), [asked(snapshot.w)])] : []),
+      ),
+      iconNote('info', strings.unchecked),
     ),
-    note(strings.unchecked),
   ];
 }
 
 function models({ m: names, mc: count }) {
   if (names.length === 0) return [strings.modelCount(count)];
-  const pieces = names.flatMap((model, i) => (i === 0 ? [name(model)] : [strings.separator, name(model)]));
+  const pieces = names.flatMap((model, i) => (i === 0 ? [pill(model)] : [box('span', 'separator', strings.separator), pill(model)]));
   if (count > names.length) pieces.push(strings.moreModels(count - names.length));
   return pieces;
 }
@@ -114,7 +118,7 @@ function asked(asks) {
 function getting(system, actions, status) {
   const labels = { windows: strings.downloadWindows, ubuntu: strings.downloadUbuntu };
   if (!labels[system]) {
-    return [element('h2', system === 'mac' ? strings.noMac : strings.noSystem), note(strings.supported)];
+    return [element('h2', system === 'mac' ? strings.noMac : strings.noSystem), note(strings.newHint), note(strings.supported)];
   }
   const download = link(labels[system], installers[system]);
   download.classList.add('button');
@@ -131,8 +135,9 @@ function getting(system, actions, status) {
   });
   return [
     element('h2', strings.newToVelloc),
+    note(strings.newHint),
     download,
-    element('ol', ...[strings.stepInstall, strings.stepStart, strings.stepOpen].map((step) => element('li', step))),
+    element('ol', ...[strings.stepInstall, strings.stepStart].map((step) => element('li', step))),
   ];
 }
 
@@ -202,12 +207,32 @@ function name(text) {
   return element('bdi', text);
 }
 
+function pill(model) {
+  return box('span', 'pill', name(model));
+}
+
 function note(...content) {
   return box('p', 'note', ...content);
 }
 
+const ICONS = {
+  info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 11v6M12 7v.01',
+  shield: 'M12 2 4 5v6c0 5 3.4 9 8 11 4.6-2 8-6 8-11V5zM8.5 12l2.5 2.5 4.5-5',
+};
+
+/** A note with a small drawing in front, which is hidden from screen readers. */
+function iconNote(icon, text) {
+  const drawing = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  drawing.setAttribute('viewBox', '0 0 24 24');
+  drawing.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[icon]);
+  drawing.append(path);
+  return box('p', 'note with-icon', drawing, element('span', text));
+}
+
 function fact(label, value) {
-  return [element('dt', ...label), element('dd', ...value)];
+  return element('div', element('dt', ...label), element('dd', ...value));
 }
 
 function box(tag, className, ...children) {
