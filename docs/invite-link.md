@@ -112,12 +112,13 @@ made the invite, and Velloc checks the real values when the invite is redeemed.
 | `n` | string, 1 to 40 characters | the sharer's display name |
 | `m` | array of 0 to 8 strings, each 1 to 80 characters | display names of the first shared models |
 | `mc` | integer, 0 to 1000, not below the length of `m` | how many models are shared in all |
-| `a` | integer, 0 to 100000000 | daily allowance per person, in hundredths of a US cent |
+| `a` | integer, 0 to 100000000 | daily allowance per person, or with `b` a budget for each, in hundredths of a US cent |
 | `u` | integer, 1 to 2^40 | the invite must be used by this time, Unix seconds |
 | `e` | integer, `0` or `u` to 2^40 | when sharing ends, Unix seconds; `0` means no end date |
 | `p` | integer, 1 to 8 | places: how many people can use this invite |
 | `ap` | boolean | whether the sharer approves each person after they join |
 | `w` | array of 1 to 4 strings, optional | what the sharer asks each person for: some of `system`, `device`, `country`, `ip`, in this order and once each. Left out when they ask for nothing |
+| `b` | `true`, optional | `a` is a budget: it does not start again each day, and lasts until it is used up. Left out for a daily allowance |
 
 Strings are plain text and a reader never treats them as markup. Lengths
 count Unicode code points; no normalisation is applied. A string is rejected
@@ -179,7 +180,7 @@ Every state begins with the mark and the name of the product.
 
 | State | Shown |
 | --- | --- |
-| normal | Who is sharing and what the invite is for; in a box, the models, the daily allowance, the day to accept by, and what the sharer asks each person for if `w` is there. Then two ways side by side. For those who have Velloc: an **Open in Velloc Code** button; a click says that the browser was asked. For those who are new: what Velloc is, one download for the system of this computer, two steps, and a link to the download page. Below, folded, **Invite didn't appear in Velloc Code?**: choose **Open in Velloc Code** after installing, open the link in a regular browser, update Velloc, or use the **Copy invite** button there and start Velloc again. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
+| normal | Who is sharing and what the invite is for; in a box, the models, the daily allowance (with `b`, the budget), the day to accept by, and what the sharer asks each person for if `w` is there. Then two ways side by side. For those who have Velloc: an **Open in Velloc Code** button; a click says that the browser was asked. For those who are new: what Velloc is, one download for the system of this computer, two steps, and a link to the download page. Below, folded, **Invite didn't appear in Velloc Code?**: choose **Open in Velloc Code** after installing, open the link in a regular browser, update Velloc, or use the **Copy invite** button there and start Velloc again. (The page's address no longer holds the code, so "open this page in a browser" would open it without one.) |
 | incomplete | The link is not a complete invite; ask the sender for the whole link. What Velloc is and where to get it. No open attempt, no buttons that act on a code. This covers `notAnInvite`, `incomplete`, `invalid`, and a page that was loaded without a fragment and whose history entry holds none (the bare address). |
 | newer version | This invite was made by a newer Velloc; update Velloc. **Copy invite** stays, because the address no longer holds the code. |
 | expired | Who it was from, the day it had to be accepted by, and to ask them for a new one. What Velloc is and where to get it. No open attempt, no buttons that act on a code. |

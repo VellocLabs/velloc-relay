@@ -68,6 +68,13 @@ badSnapshot('asks for something unknown', { w: ['system', 'photos'] });
 badSnapshot('asks with a text', { w: 'system' });
 badSnapshot('asks with null', { w: null });
 
+// An allowance that is a budget.
+okSnapshot('a budget', { b: true });
+okSnapshot('a budget and asks for something', { w: ['system'], b: true });
+badSnapshot('a budget that is false', { b: false });
+badSnapshot('a budget that is a number', { b: 1 });
+badSnapshot('a budget before what is asked for', { b: true, w: ['system'] });
+
 // The prefix.
 not('notAnInvite', 'empty text', '');
 not('notAnInvite', 'text without a prefix', 'https://share.velloc.app/s');
