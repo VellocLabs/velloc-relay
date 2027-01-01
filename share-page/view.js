@@ -93,7 +93,7 @@ function details(snapshot) {
       element(
         'dl',
         fact([strings.models], models(snapshot)),
-        fact([strings.allowance], [strings.allowanceValue(formatAmount(snapshot.a))]),
+        fact([snapshot.b ? strings.budget : strings.allowance], [strings.allowanceValue(formatAmount(snapshot.a))]),
         fact([strings.acceptBy], [strings.acceptByValue(formatDay(snapshot.u))]),
         ...(snapshot.w ? [fact(strings.asks(name(snapshot.n)), [asked(snapshot.w)])] : []),
       ),

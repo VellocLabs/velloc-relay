@@ -9,7 +9,9 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 
 const BODY_FIELDS = ['r', 'i', 'k', 'f', 'c', 's'];
 const SNAPSHOT_FIELDS = ['n', 'm', 'mc', 'a', 'u', 'e', 'p', 'ap'];
-// `w`, what the sharer asks for, is there only when they ask for something.
+// `w`, what the sharer asks for, is there only when they ask for something, and
+// `b` only when the allowance is a budget, which does not start again each day.
+const OPTIONAL_FIELDS = { w: isAsks, b: isTrue };
 const ASKS = ['system', 'device', 'country', 'ip'];
 const MAX_TIME = 2 ** 40;
 
@@ -116,7 +118,9 @@ function isBody(value) {
 
 function isSnapshot(value) {
   return (
-    (hasFields(value, SNAPSHOT_FIELDS) || (hasFields(value, [...SNAPSHOT_FIELDS, 'w']) && isAsks(value.w))) &&
+    isObject(value) &&
+    hasFields(value, [...SNAPSHOT_FIELDS, ...Object.keys(OPTIONAL_FIELDS).filter((field) => field in value)]) &&
+    Object.entries(OPTIONAL_FIELDS).every(([field, isValid]) => !(field in value) || isValid(value[field])) &&
     isName(value.n, 40) &&
     Array.isArray(value.m) &&
     value.m.length <= 8 &&
@@ -135,9 +139,17 @@ function isAsks(value) {
   return Array.isArray(value) && value.length > 0 && JSON.stringify(value) === JSON.stringify(ASKS.filter((ask) => value.includes(ask)));
 }
 
+function isTrue(value) {
+  return value === true;
+}
+
+function isObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /** Whether a value is an object with exactly these fields in this order. */
 function hasFields(value, fields) {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  if (!isObject(value)) return false;
   const keys = Object.keys(value);
   return keys.length === fields.length && keys.every((key, i) => key === fields[i]);
 }

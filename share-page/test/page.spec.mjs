@@ -132,6 +132,13 @@ test('one model, and the largest date', async ({ page, load }) => {
   expect(shown['Accept by']).toMatch(/36812/);
 });
 
+test('a budget is named as one, and nothing is said of a day', async ({ page, load }) => {
+  await load(inviteWith({ a: 30_000, b: true }));
+  const shown = await facts(page);
+  expect(shown).toMatchObject({ Budget: 'About $3.00' });
+  expect(shown).not.toHaveProperty('Daily allowance');
+});
+
 const UNREADABLE = {
   notAnInvite: ['hello'],
   incomplete: [inviteWith().slice(0, 60)],
@@ -200,6 +207,13 @@ test.describe('Chinese', () => {
       接受期限: '2027年1月15日前',
       'Mira 会看到': '你的操作系统、你所在的国家',
     });
+  });
+
+  test('a budget is named as one in Chinese', async ({ page, load }) => {
+    await load(inviteWith({ a: 30_000, b: true }));
+    const shown = await facts(page);
+    expect(shown).toMatchObject({ 预算: '约 $3.00' });
+    expect(shown).not.toHaveProperty('每日用量');
   });
 
   test('the other states are in Chinese', async ({ page, load }) => {
